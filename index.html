@@ -51,7 +51,14 @@
 .dsh{overflow:visible;word-wrap:break-word;overflow-wrap:break-word;}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{min-height:100%;font-family:'Inter',sans-serif;background:#fff}
-:root{--Y:#F5E420;--YD:#D4C000;--P:#E535A0;--PD:#C8208A;--D2:#1A1A1A;--D3:#242424;--G:#22C55E;--cream:#F8F4EF}@keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+:root{--Y:#F5E420;--YD:#D4C000;--P:#E535A0;--PD:#C8208A;--D2:#1A1A1A;--D3:#242424;--G:#22C55E;--cream:#F8F4EF}@keyframes introCardIn{from{opacity:0;transform:translateX(60px) rotate(5deg) scale(.92)}to{opacity:1;transform:none}}
+@keyframes introCardOut{to{opacity:0;transform:translateX(-70px) rotate(-6deg) scale(.92)}}
+@keyframes introFloat{0%,100%{transform:translateY(0) rotate(-.6deg)}50%{transform:translateY(-7px) rotate(.6deg)}}
+@keyframes introRise{0%{transform:translateY(0) rotate(0);opacity:0}15%{opacity:.35}85%{opacity:.25}100%{transform:translateY(-95vh) rotate(25deg);opacity:0}}
+@keyframes introPlane{from{transform:translateX(-12vw)}to{transform:translateX(112vw)}}
+@keyframes introBlob{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(30px,-24px) scale(1.12)}}
+@keyframes introCaret{50%{opacity:0}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 @keyframes flyPlane{0%{transform:translate(-80px,5px);opacity:0}10%{opacity:1}100%{transform:translate(110vw,-5px);opacity:.95}}
 @keyframes trailFade{0%{opacity:0}10%{opacity:.5}100%{opacity:0}}
@@ -946,57 +953,134 @@ function wireResultSwipe(){
     );
   });
 }
+const INTRO_DESTS=[
+  {city:'Bali',country:'Indonesia',flag:'🇮🇩',score:94,c:'#10b981',tags:['🏄 Surf & wellness','🌴 Tropical year-round','💻 Nomad hub']},
+  {city:'Lisbon',country:'Portugal',flag:'🇵🇹',score:95,c:'#f59e0b',tags:['☀️ Sunny & walkable','🛂 Nomad-friendly visas','🍷 Great food']},
+  {city:'Tokyo',country:'Japan',flag:'🇯🇵',score:91,c:'#ef4444',tags:['🍜 Food capital','🚆 Flawless transit','🌸 Culture-rich']},
+  {city:'Barcelona',country:'Spain',flag:'🇪🇸',score:92,c:'#f97316',tags:['🏖️ City + beach','🎨 Creative energy','🌙 Late nights']},
+  {city:'Cape Town',country:'South Africa',flag:'🇿🇦',score:89,c:'#06b6d4',tags:['⛰️ Mountains & coast','🍇 Wine country','🦁 Safari nearby']},
+  {city:'Dubai',country:'UAE',flag:'🇦🇪',score:88,c:'#eab308',tags:['🏙️ Skyline living','💼 Business hub','☀️ Winter sun']},
+  {city:'Kyoto',country:'Japan',flag:'🇯🇵',score:90,c:'#ec4899',tags:['⛩️ Temples & gardens','🍵 Slow pace','🍁 Four true seasons']},
+  {city:'Paris',country:'France',flag:'🇫🇷',score:93,c:'#6366f1',tags:['🥐 Café culture','🎭 Art everywhere','🚇 Walkable']},
+  {city:'New York',country:'USA',flag:'🇺🇸',score:90,c:'#3b82f6',tags:['🗽 Never sleeps','🎭 Endless culture','🚇 Car-free living']},
+  {city:'Santorini',country:'Greece',flag:'🇬🇷',score:87,c:'#38bdf8',tags:['🌅 Sunset views','🏝️ Island escape','🍽️ Fresh seafood']},
+  {city:'Medellin',country:'Colombia',flag:'🇨🇴',score:92,c:'#a855f7',tags:['🌤️ Spring-like weather','💸 Easy on the wallet','💻 Growing nomad scene']},
+  {city:'Chiang Mai',country:'Thailand',flag:'🇹🇭',score:91,c:'#22c55e',tags:['🛕 Temples & mountains','💸 Low cost of living','💻 Nomad favorite']}
+];
+const INTRO_WORDS=['live','work remotely','travel solo','have a vacation','retire','escape winter','start over','recharge'];
+let _introStarted=false,_introIdx=0,_introTimer=null,_introTW=null;
+function introCardInner(d){
+  const C=2*Math.PI*34;
+  return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+    <div style="font-size:56px;line-height:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35))">${d.flag}</div>
+    <div style="position:relative;width:78px;height:78px">
+      <svg width="78" height="78" viewBox="0 0 78 78" style="transform:rotate(-90deg)"><circle cx="39" cy="39" r="34" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6"/><circle id="intro-ring" cx="39" cy="39" r="34" fill="none" stroke="${d.c}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}" style="filter:drop-shadow(0 0 6px ${d.c})"/></svg>
+      <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div id="intro-score" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px;color:#fff;line-height:1">0%</div><div style="font-size:8px;letter-spacing:1px;color:rgba(255,255,255,.55);margin-top:2px">MATCH</div></div>
+    </div></div>
+    <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:30px;color:#fff;letter-spacing:-1px;line-height:1.05">${d.city}</div>
+    <div style="font-size:12px;color:rgba(255,255,255,.6);letter-spacing:1.5px;text-transform:uppercase;margin:4px 0 14px">${d.country}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${d.tags.map(t=>`<span style="font-size:11.5px;font-weight:600;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:5px 10px">${t}</span>`).join('')}</div>
+    <div style="margin-top:12px;font-size:9.5px;letter-spacing:1.2px;color:rgba(255,255,255,.35);text-transform:uppercase">Example match</div>`;
+}
+function introAnimateScore(score){
+  const C=2*Math.PI*34,t0=performance.now(),dur=1000;
+  (function f(t){
+    const num=document.getElementById('intro-score'),ring=document.getElementById('intro-ring');
+    if(!num||!ring)return;
+    const p=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-p,3);
+    num.textContent=Math.round(score*e)+'%';
+    ring.setAttribute('stroke-dashoffset',(C*(1-(score/100)*e)).toFixed(1));
+    if(p<1)requestAnimationFrame(f);
+  })(t0);
+}
+function introTheme(d,i){
+  const b1=document.getElementById('intro-b1'),b2=document.getElementById('intro-b2');
+  if(b1)b1.style.background=d.c;
+  if(b2)b2.style.background=d.c;
+  document.querySelectorAll('.intro-dot').forEach((el,k)=>{
+    el.style.width=k===i?'18px':'5px';
+    el.style.background=k===i?'#E535A0':'rgba(255,255,255,.25)';
+  });
+}
 function stopIntroLoop(){
   if(_introTimer){clearTimeout(_introTimer);_introTimer=null;}
+  if(_introTW){clearTimeout(_introTW);_introTW=null;}
   _introStarted=false;
 }
 function startIntroLoop(){
   if(_introStarted)return;
-  _introStarted=true;_introIdx=0;
-  INTRO_DESTS.forEach(function(d){var img=new Image();img.src='https://source.unsplash.com/800x1200/?'+d.q;});
-  function next(){
-    _introIdx=(_introIdx+1)%INTRO_DESTS.length;
-    const el=document.getElementById('intro-dest');
-    const bg=document.getElementById('intro-bg');
-    const ph=document.getElementById('intro-photo');
-    if(!el||!bg){_introStarted=false;return;}
-    const d=INTRO_DESTS[_introIdx];
-    el.style.opacity='0';el.style.transform='scale(0.95) translateY(12px)';
-    if(ph){ph.style.opacity='0';}
-    setTimeout(function(){
-      if(el)el.innerHTML='<div style="font-size:52px;margin-bottom:6px">'+d.flag+'</div><div style="font-family:\'Syne\',sans-serif;font-weight:800;font-size:38px;color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.5);letter-spacing:-1px">'+d.city+'</div><div style="font-family:\'Syne\',sans-serif;font-weight:400;font-size:16px;color:rgba(255,255,255,.75);margin-top:4px;letter-spacing:1px;text-transform:uppercase">'+d.country+'</div>';
-      if(bg)bg.style.background=d.bg;
-      if(ph){ph.src='https://source.unsplash.com/800x1200/?'+d.q;ph.style.opacity='0';}
-      if(el){el.style.opacity='1';el.style.transform='scale(1) translateY(0)';}
-      if(navigator.vibrate)navigator.vibrate(40);
-      _introTimer=setTimeout(next,3500);
+  _introStarted=true;
+  let wi=0,ci=0,del=false;
+  const tw=()=>{
+    const el=document.getElementById('intro-word');
+    if(!el||!_introStarted)return;
+    const w=INTRO_WORDS[wi];
+    if(!del){
+      ci++;el.textContent=w.slice(0,ci);
+      if(ci>=w.length){del=true;_introTW=setTimeout(tw,1500);return;}
+      _introTW=setTimeout(tw,80);
+    }else{
+      ci--;el.textContent=w.slice(0,ci);
+      if(ci<=0){del=false;wi=(wi+1)%INTRO_WORDS.length;_introTW=setTimeout(tw,300);return;}
+      _introTW=setTimeout(tw,40);
+    }
+  };
+  tw();
+  introTheme(INTRO_DESTS[_introIdx],_introIdx);
+  introAnimateScore(INTRO_DESTS[_introIdx].score);
+  const next=()=>{
+    if(!_introStarted)return;
+    const card=document.getElementById('intro-card');
+    if(!card){_introTimer=setTimeout(next,3800);return;}
+    card.style.animation='introCardOut .45s ease forwards';
+    setTimeout(()=>{
+      if(!_introStarted)return;
+      _introIdx=(_introIdx+1)%INTRO_DESTS.length;
+      const d=INTRO_DESTS[_introIdx],el=document.getElementById('intro-card');
+      if(!el)return;
+      el.innerHTML=introCardInner(d);
+      el.style.animation='introCardIn .55s cubic-bezier(.2,.9,.3,1.2) both';
+      introTheme(d,_introIdx);
+      introAnimateScore(d.score);
+      try{if(navigator.vibrate)navigator.vibrate(40);}catch(e){}
+      _introTimer=setTimeout(next,3800);
     },450);
-  }
-  _introTimer=setTimeout(next,3500);
+  };
+  _introTimer=setTimeout(next,3800);
 }
 function rIntro(){
   setTimeout(()=>startIntroLoop(),100);
-  const d=INTRO_DESTS[0];
-  const src='https://source.unsplash.com/800x1200/?'+d.q;
-  return'<div id="intro-bg" style="position:fixed;inset:0;background:'+d.bg+';overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:space-between">'
-  +'<img id="intro-photo" src="'+src+'" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;opacity:0;transition:opacity 1.2s ease" onload="this.style.opacity=\'1\'" onerror="this.style.display=\'none\'">'
-  +'<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.45) 0%,rgba(0,0,0,.05) 40%,rgba(0,0,0,.2) 60%,rgba(0,0,0,.85) 100%);pointer-events:none;z-index:1"></div>'
-  +'<div style="position:relative;z-index:2;width:100%;padding:max(env(safe-area-inset-top,20px),24px) 24px 0;display:flex;align-items:center;justify-content:center">'
-  +'<div style="font-family:\'Syne\',sans-serif;font-weight:900;font-size:22px;color:#fff;letter-spacing:-0.5px;text-shadow:0 2px 8px rgba(0,0,0,.4)">Experience <em style="color:#E535A0;font-style:normal">Travel</em></div>'
-  +'</div>'
-  +'<div id="intro-dest" style="position:relative;z-index:2;text-align:center;padding:20px;transition:opacity .4s ease,transform .4s ease">'
-  +'<div style="font-size:52px;margin-bottom:6px">'+d.flag+'</div>'
-  +'<div style="font-family:\'Syne\',sans-serif;font-weight:800;font-size:38px;color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.5);letter-spacing:-1px">'+d.city+'</div>'
-  +'<div style="font-family:\'Syne\',sans-serif;font-weight:400;font-size:16px;color:rgba(255,255,255,.75);margin-top:4px;letter-spacing:1px;text-transform:uppercase">'+d.country+'</div>'
-  +'</div>'
-  +'<div style="position:relative;z-index:2;width:100%;padding:0 24px max(env(safe-area-inset-bottom,20px),28px) 24px">'
-  +'<div style="text-align:center;margin-bottom:12px"><span class="proof-badge">🌍 12,847 people found their match</span></div>'
-  +'<p style="text-align:center;color:rgba(255,255,255,.7);font-size:14px;margin-bottom:16px;font-weight:500">Your next chapter starts here.</p>'
-  +'<button onclick="stopIntroLoop();st({scr:\'reg_email\',reg:{_step:1,_fe:{}}})" style="width:100%;padding:16px;background:#E535A0;color:#fff;border:none;border-radius:14px;font-family:\'Syne\',sans-serif;font-weight:700;font-size:17px;cursor:pointer;letter-spacing:-0.3px;box-shadow:0 4px 20px rgba(229,53,160,.5)">Get Started →</button>'
-  +'<button onclick="stopIntroLoop();st({scr:\'login\'})" style="width:100%;padding:14px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:14px;font-family:\'Syne\',sans-serif;font-weight:600;font-size:15px;cursor:pointer;margin-top:10px;backdrop-filter:blur(8px)">Already have an account? Sign In</button>'
-  +'</div>'
-  +'</div>';
+  const d=INTRO_DESTS[_introIdx];
+  const floaters=[['✈️',8,0,14],['🌴',24,3,17],['🏔️',42,6,15],['🍜',60,2,18],['☀️',76,8,16],['🌊',90,5,19]].map(f=>`<span style="position:absolute;bottom:-40px;left:${f[1]}%;font-size:26px;opacity:0;animation:introRise ${f[3]}s linear ${f[2]}s infinite;pointer-events:none">${f[0]}</span>`).join('');
+  const dots=INTRO_DESTS.map((_,i)=>`<span class="intro-dot" style="display:inline-block;height:5px;width:${i===_introIdx?18:5}px;border-radius:5px;background:${i===_introIdx?'#E535A0':'rgba(255,255,255,.25)'};transition:all .4s"></span>`).join('');
+  return `<div style="position:fixed;inset:0;background:linear-gradient(160deg,#07000f 0%,#120520 50%,#050818 100%);overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:space-between">
+    <div id="intro-b1" style="position:absolute;width:320px;height:320px;border-radius:50%;background:${d.c};filter:blur(90px);opacity:.28;top:-80px;left:-100px;transition:background 1.2s ease;animation:introBlob 9s ease-in-out infinite"></div>
+    <div id="intro-b2" style="position:absolute;width:300px;height:300px;border-radius:50%;background:${d.c};filter:blur(100px);opacity:.2;bottom:60px;right:-120px;transition:background 1.2s ease;animation:introBlob 11s ease-in-out infinite reverse"></div>
+    ${floaters}
+    <div style="position:absolute;bottom:215px;left:0;font-size:22px;opacity:.5;animation:introPlane 11s linear infinite;pointer-events:none">✈️<span style="display:inline-block;width:90px;border-top:2px dotted rgba(255,255,255,.3);vertical-align:middle;margin-left:-4px;transform:translateX(-100%) translateX(-12px)"></span></div>
+    <div style="position:relative;z-index:2;width:100%;padding:${(S.bdDis?0:BH)+16}px 24px 0;text-align:center">
+      <div style="font-family:'Syne',sans-serif;font-weight:900;font-size:21px;color:#fff;letter-spacing:-0.5px">Experience <em style="color:#E535A0;font-style:normal">Travel</em></div>
+    </div>
+    <div style="position:relative;z-index:2;text-align:center;padding:0 24px">
+      <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:27px;color:#fff;line-height:1.2;letter-spacing:-.5px">Find where you'll</div>
+      <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:27px;line-height:1.25;min-height:34px;color:#F5E420"><span id="intro-word"></span><span style="display:inline-block;width:3px;height:26px;background:#E535A0;vertical-align:middle;margin-left:3px;animation:introCaret 1s steps(1) infinite"></span></div>
+    </div>
+    <div style="position:relative;z-index:2;width:min(84vw,330px)">
+      <div style="position:absolute;inset:0;transform:translateY(14px) scale(.92);background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:24px"></div>
+      <div style="position:absolute;inset:0;transform:translateY(7px) scale(.96);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:24px"></div>
+      <div style="position:relative;animation:introFloat 5s ease-in-out infinite">
+        <div id="intro-card" style="background:linear-gradient(160deg,rgba(40,20,70,.92),rgba(20,10,40,.95));border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.45);animation:introCardIn .6s cubic-bezier(.2,.9,.3,1.2) both">${introCardInner(d)}</div>
+      </div>
+    </div>
+    <div style="position:relative;z-index:2;text-align:center;margin-top:-6px">${dots}</div>
+    <div style="position:relative;z-index:2;width:100%;max-width:440px;padding:0 24px max(env(safe-area-inset-bottom,18px),24px) 24px">
+      <p style="text-align:center;color:rgba(255,255,255,.6);font-size:13px;margin-bottom:12px;font-weight:500">Answer a quick quiz. Get matched to places that fit your life.</p>
+      <button onclick="stopIntroLoop();st({scr:'reg_email',reg:{_step:1,_fe:{}}})" style="width:100%;padding:16px;background:linear-gradient(135deg,#E535A0,#c0208a);color:#fff;border:none;border-radius:14px;font-family:'Syne',sans-serif;font-weight:800;font-size:17px;cursor:pointer;letter-spacing:-0.3px;box-shadow:0 4px 24px rgba(229,53,160,.5)">Get Started →</button>
+      <button onclick="stopIntroLoop();st({scr:'login'})" style="width:100%;padding:13px;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:14px;font-family:'Syne',sans-serif;font-weight:600;font-size:14px;cursor:pointer;margin-top:10px">Already have an account? Sign In</button>
+    </div>
+  </div>`;
 }
+
 function rRegEmail(){
   const d=S.reg||{},fe=d._fe||{};
   const b=S.bdDis?0:BH;
@@ -1148,8 +1232,11 @@ function doStartQuiz(){
 }
 function syncLead(fn,em){
   try{localStorage.setItem('et_lead',JSON.stringify({fn,em,ts:Date.now()}));}catch(e){}
-  fetch('/api/ghl-sync',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({event:'signup',email:em,firstName:fn,lastName:'',phone:'',tripType:S.tt||'',source:'quiz_start',stage:'lead'})}).catch(()=>{});
+  try{
+    supa.from('leads').insert({email:em.toLowerCase(),first_name:fn,source:'quiz_start'})
+      .then(({error})=>{if(error&&error.code!=='23505')console.warn('lead save:',error.message);})
+      .catch(()=>{});
+  }catch(e){}
 }
 function rRegFinish(){
   const d=S.reg||{},fe=d._fe||{};
@@ -1609,11 +1696,11 @@ function checkSession(){
       S.user=null;S.saved=[];S.sIds=new Set();S.notes={};S.shareData={};
       S.ans={};S.fA={};S.rqA={};S.isPro=false;S.freeCnt=0;S.proCnt=0;
       S.cmpSel=[];S.aiItineraries={};S.userProfile=null;S.tt=null;
-      S.scr='login';S.err=null;S.showAc=false;S.showSv=false;
+      S.scr='intro';S.err=null;S.showAc=false;S.showSv=false;
       localStorage.removeItem(STORAGE_KEY);
       render();
     }
-  }).catch(()=>{S.scr='login';render();});
+  }).catch(()=>{S.scr='intro';render();});
 }
 function doFP(){
   const e=document.getElementById('fpe')?.value.trim();
@@ -3260,28 +3347,18 @@ function rTerms(){
 }
 
 
-let _introStarted=false,_introIdx=0,_introTimer=null;
-const INTRO_DESTS=[
-  {city:'Bali',country:'Indonesia',flag:'🇮🇩',q:'bali+indonesia+travel',bg:'#1a3a2a'},
-  {city:'Lisbon',country:'Portugal',flag:'🇵🇹',q:'lisbon+portugal+travel',bg:'#1a2040'},
-  {city:'Tokyo',country:'Japan',flag:'🇯🇵',q:'tokyo+japan+travel',bg:'#1a0a0a'},
-  {city:'Barcelona',country:'Spain',flag:'🇪🇸',q:'barcelona+spain+travel',bg:'#2a1a0a'},
-  {city:'Cape Town',country:'South Africa',flag:'🇿🇦',q:'cape+town+south+africa',bg:'#0a2030'},
-  {city:'Dubai',country:'UAE',flag:'🇦🇪',q:'dubai+uae+skyline',bg:'#201808'},
-  {city:'Kyoto',country:'Japan',flag:'🇯🇵',q:'kyoto+japan+temple',bg:'#1a0a18'},
-  {city:'Paris',country:'France',flag:'🇫🇷',q:'paris+france+travel',bg:'#101828'},
-  {city:'New York',country:'USA',flag:'🇺🇸',q:'new+york+city+skyline',bg:'#0a0a1a'},
-  {city:'Santorini',country:'Greece',flag:'🇬🇷',q:'santorini+greece+travel',bg:'#101830'},
-  {city:'Medellin',country:'Colombia',flag:'🇨🇴',q:'medellin+colombia+city',bg:'#1a0828'},
-  {city:'Chiang Mai',country:'Thailand',flag:'🇹🇭',q:'chiang+mai+thailand+temple',bg:'#0a1820'}
-];
+
 function render(){
   // Dismiss splash
   const _sp=document.getElementById('et-splash');
   if(_sp&&!_sp._done){_sp._done=true;setTimeout(()=>{_sp.classList.add('fade');setTimeout(()=>_sp.remove(),600);},1400);}
   // Guard: no user on protected screen → login
   const _pub=['login','reg','onboarding','shared_preview','forgot','reset_password','privacy','share_card','intro','reg_email','reg_otp','reg_profile','reg_finish','quiz_intro','questionnaire','qd','chapter','quiz_review','fu','loading','search_error'];
-  if(!S.user&&!_pub.includes(S.scr)){S.scr='login';}
+  if(!S.user&&!_pub.includes(S.scr)){
+    // Guest finished the quiz and is heading into the app -> lock in the account first
+    if(S.reg?.em&&Object.keys(S.ans||{}).length>0){S._unlocking=true;S.reg={...S.reg,_gate:true,_mode:'signup',_fe:S.reg._fe||{}};S.scr='reg_finish';}
+    else S.scr='login';
+  }
   const app=document.getElementById('app');let h='';
   switch(S.scr){
     case 'intro':h=rIntro();break;case 'login':h=rLogin();break;case 'reg':h=rReg();break;case 'reg_email':h=rRegEmail();break;case 'reg_otp':h=rRegOTP();break;case 'reg_profile':h=rRegProfile();break;case 'reg_finish':h=rRegFinish();break;
