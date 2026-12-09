@@ -369,12 +369,28 @@ function flushNotify(){
       fetch('/api/notify-trip',{method:'POST',keepalive:true,
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+S._jwt},
         body:JSON.stringify({token:q.token,edits:q.edits,by:myDisplayName(),tripName:s?tripLabel(s):'',city:s?s.city:''})
-      }).catch(()=>{});
+      }).then(r=>r.json().then(j=>console.log('notify-trip',r.status,j))).catch(e=>console.warn('notify-trip failed',e));
     }catch(e){}
   });
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNotify();});
 window.addEventListener('pagehide',flushNotify);
+// Fallback for when realtime isn't delivering: check shared trips every 15s while the app is visible,
+// and as soon as you come back to it. New edits show the same banner as realtime.
+function pollShared(){
+  if(!S.user||document.visibilityState!=='visible')return;
+  (S.saved||[]).forEach(item=>{
+    if(!S.shareData[item.id]?.token)return;
+    refreshSharedNotes(item.id,changed=>{
+      if(!changed||S.notesId!==item.id)return;
+      const ae=document.activeElement;
+      if(ae&&(ae.id==='note-text'||ae.id==='ntodo-inp'||(ae.classList&&ae.classList.contains('todo-txt'))))return;
+      const h=rNotes();if(h)showModalDirect(h);
+    });
+  });
+}
+setInterval(pollShared,15000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(pollShared,300);});
 let _noteTimer=null;
 function noteAutoSave(id,val){
   clearTimeout(_noteTimer);

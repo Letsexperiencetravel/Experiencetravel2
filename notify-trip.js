@@ -29,8 +29,17 @@ function describe(e) {
 }
 
 module.exports = async (req, res) => {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY } = process.env;
+  // Open https://letsexperiencetravel.com/api/notify-trip in a browser to check setup (shows no secrets).
+  if (req.method === 'GET') {
+    return res.status(200).json({
+      deployed: true,
+      SUPABASE_URL: !!SUPABASE_URL,
+      SUPABASE_SERVICE_ROLE_KEY: !!SUPABASE_SERVICE_ROLE_KEY,
+      RESEND_API_KEY: !!RESEND_API_KEY,
+    });
+  }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !RESEND_API_KEY) {
     return res.status(500).json({ error: 'Server not configured' });
   }
@@ -63,9 +72,10 @@ module.exports = async (req, res) => {
     const isMember = people.some((p) => String(p.email || '').toLowerCase() === me);
     if (!isOwner && !isMember) return res.status(403).json({ error: 'No access to this trip' });
 
-    // 3. Recipients = owner + people who joined, minus the editor
+    // 3. Recipients = owner + everyone the trip is shared with, minus the editor
     const recipients = new Set();
-    people.forEach((p) => { if (p.joined && p.email) recipients.add(String(p.email).toLowerCase()); });
+    people.forEach((p) => { if (p.email) recipients.add(String(p.email).toLowerCase()); });
+    if (isOwner === false && trip.owner_id === undefined) console.warn('notify-trip: trip has no owner_id');
     if (!isOwner && trip.owner_id) {
       const oRes = await fetch(SUPABASE_URL + '/auth/v1/admin/users/' + trip.owner_id, { headers: sb });
       if (oRes.ok) { const o = await oRes.json(); if (o.email) recipients.add(String(o.email).toLowerCase()); }
@@ -78,7 +88,8 @@ module.exports = async (req, res) => {
       cooldown.set(k, now);
       return true;
     });
-    if (targets.length === 0) return res.status(200).json({ ok: true, sent: 0 });
+    console.log('notify-trip: caller', me, 'recipients', [...recipients].length, 'targets', targets.length);
+    if (targets.length === 0) return res.status(200).json({ ok: true, sent: 0, recipients: [...recipients].length });
 
     // 4. Build and send one email per recipient
     const label = esc(String(tripName || city || trip.city || 'your trip').slice(0, 60));
@@ -100,7 +111,8 @@ module.exports = async (req, res) => {
       });
       if (r.ok) sent++; else console.error('Resend error', r.status, await r.text());
     }
-    return res.status(200).json({ ok: true, sent });
+    console.log('notify-trip: sent', sent, 'of', targets.length);
+    return res.status(200).json({ ok: true, sent, attempted: targets.length });
   } catch (err) {
     console.error('notify-trip error:', err);
     return res.status(500).json({ error: 'Something went wrong' });
