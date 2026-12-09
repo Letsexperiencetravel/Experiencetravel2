@@ -300,6 +300,7 @@ function myDisplayName(){const u=S.user||{};return u.firstName||u.name||'Someone
 function editMsg(le){
   const by=le.by||'Someone',d=le.detail?'“'+le.detail+'”':'';
   switch(le.type){
+    case 'session':return by+' '+(le.detail||'updated the plan');
     case 'note':return by+' updated the notes';
     case 'todo_add':return by+' added '+d+' to the checklist';
     case 'todo_done':return by+' checked off '+d;
@@ -323,7 +324,7 @@ function applyRemoteTripName(cityId,notes){
 }
 function announceRemoteEdit(cityId,notes){
   const le=notes&&notes.lastEdit;
-  if(!le||le.type==='quiet')return;
+  if(!le||le.type!=='session')return;
   if(le.email&&S.user?.email&&le.email.toLowerCase()===S.user.email.toLowerCase())return;
   if(!S.shareData[cityId])S.shareData[cityId]={people:[]};
   const seen=S.shareData[cityId].seenTs||0;
@@ -349,7 +350,7 @@ function noteEdit(id,type,detail){
   return syncDestinationToSupabase(id);
 }
 // Email everyone else on the trip (works even when their app is closed).
-// Edits are batched: one email goes out ~4s after the last change, or when you leave the app.
+// Edits are batched: ONE email + ONE banner for the others goes out when you close the notes (or leave the app).
 let _nq={},_nqTimer=null;
 function queueNotify(id,type,detail){
   const sd=S.shareData[id];
@@ -357,22 +358,45 @@ function queueNotify(id,type,detail){
   const q=_nq[id]||(_nq[id]={token:sd.token,edits:[]});
   if(type==='note'||type==='dates')q.edits=q.edits.filter(e=>e.type!==type);
   q.edits.push({type,detail:String(detail||'').slice(0,80),ts:Date.now()});
-  clearTimeout(_nqTimer);_nqTimer=setTimeout(flushNotify,4000);
 }
-function flushNotify(){
-  clearTimeout(_nqTimer);
-  const batches=Object.entries(_nq);_nq={};
-  if(!batches.length||!S._jwt)return;
-  batches.forEach(([id,q])=>{
-    const s=S.saved.find(x=>x.id===id);
-    try{
-      fetch('/api/notify-trip',{method:'POST',keepalive:true,
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+S._jwt},
-        body:JSON.stringify({token:q.token,edits:q.edits,by:myDisplayName(),tripName:s?tripLabel(s):'',city:s?s.city:''})
-      }).then(r=>r.json().then(j=>console.log('notify-trip',r.status,j))).catch(e=>console.warn('notify-trip failed',e));
-    }catch(e){}
-  });
+function sumEdits(edits){
+  const c={};edits.forEach(e=>{c[e.type]=(c[e.type]||0)+1;});
+  const pl=(n,w)=>n+' '+w+(n>1?'s':'');
+  const p=[];
+  if(c.rename)p.push('renamed the trip');
+  if(c.note)p.push('updated the notes');
+  if(c.todo_add)p.push('added '+pl(c.todo_add,'item')+' to the checklist');
+  if(c.todo_done)p.push('checked off '+pl(c.todo_done,'item'));
+  if(c.todo_undone)p.push('unchecked '+pl(c.todo_undone,'item'));
+  if(c.todo_edit)p.push('edited '+pl(c.todo_edit,'item'));
+  if(c.todo_del)p.push('removed '+pl(c.todo_del,'item'));
+  if(c.dates)p.push('changed the trip dates');
+  return p.length?p.join(', '):'updated the plan';
 }
+// Called when the notes close (or the app is left): one banner + one email for everything done in that session.
+function finishNotes(id){
+  const q=_nq[id];
+  if(!q||!q.edits.length)return;
+  delete _nq[id];
+  const n=getNotes(id);
+  const now=Date.now();
+  n.updatedAt=now;
+  n.lastEdit={type:'session',detail:sumEdits(q.edits),by:myDisplayName(),email:S.user?.email||'',ts:now};
+  S.notes[id]=n;saveState();saveQuizProgress();
+  syncDestinationToSupabase(id);
+  sendNotifyEmail(id,q);
+}
+function sendNotifyEmail(id,q){
+  if(!S._jwt)return;
+  const s=S.saved.find(x=>x.id===id);
+  try{
+    fetch('/api/notify-trip',{method:'POST',keepalive:true,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+S._jwt},
+      body:JSON.stringify({token:q.token,edits:q.edits,by:myDisplayName(),tripName:s?tripLabel(s):'',city:s?s.city:''})
+    }).then(r=>r.json().then(j=>console.log('notify-trip',r.status,j))).catch(e=>console.warn('notify-trip failed',e));
+  }catch(e){}
+}
+function flushNotify(){Object.keys(_nq).forEach(finishNotes);}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNotify();});
 window.addEventListener('pagehide',flushNotify);
 // Fallback for when realtime isn't delivering: check shared trips every 15s while the app is visible,
@@ -625,6 +649,7 @@ function showModalDirect(html){
   el.innerHTML=html;el.style.display='block';
 }
 function hideModalDirect(){
+  if(S.notesId&&!S._keepNotes)finishNotes(S.notesId);
   const el=document.getElementById('modal-overlay');
   if(el){el.innerHTML='';el.style.display='none';}
   // Reset state flags without re-render
@@ -750,6 +775,7 @@ function loadState(){
   }catch(e){console.warn('Load state error:',e);}
 }
 function st(u){
+  if(S.notesId&&!S._keepNotes)finishNotes(S.notesId);
   const _mo=document.getElementById('modal-overlay');
   if(_mo){_mo.innerHTML='';_mo.style.display='none';}
   S.showNotes=false;S.showShare=false;
@@ -886,7 +912,7 @@ window.saveTripName=function(id){
   if(S.shareData[id]?.token){const n=getNotes(id);n.tripName=v;S.notes[id]=n;noteEdit(id,'rename',v);}
   else{saveState();syncDestinationToSupabase(id);}
   const reopen=S.notesId===id;
-  hideModalDirect();
+  S._keepNotes=true;hideModalDirect();S._keepNotes=false;
   render();
   if(reopen)openNotesDirect(id);
   toast(v?'Trip renamed':'Trip name reset');
