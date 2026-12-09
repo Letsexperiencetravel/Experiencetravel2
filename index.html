@@ -1040,10 +1040,10 @@ function rRegOTP(){
   const b=S.bdDis?0:BH;
   const gate=!!d._gate,login=d._mode==='login';
   const nAns=Object.keys(S.ans||{}).length;
-  const teaser=gate?`<div style="position:relative;margin-bottom:22px"><div style="filter:blur(6px);opacity:.75;pointer-events:none">${[0,1,2].map(i=>`<div style="display:flex;gap:12px;align-items:center;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px;margin-bottom:8px"><div style="width:52px;height:52px;border-radius:10px;background:linear-gradient(135deg,#E535A0,#F5E420);opacity:${1-i*.2}"></div><div style="flex:1"><div style="height:12px;border-radius:6px;background:rgba(255,255,255,.35);width:${60-i*8}%;margin-bottom:8px"></div><div style="height:9px;border-radius:6px;background:rgba(255,255,255,.18);width:${80-i*10}%"></div></div><div style="font-family:'Syne',sans-serif;font-weight:800;color:#F5E420;font-size:18px">??%</div></div>`).join('')}</div><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center"><div style="font-size:30px">🔒</div><div style="font-family:'Syne',sans-serif;font-weight:800;font-size:14px;color:#fff;margin-top:4px">Your matches are ready</div>${nAns?`<div style="font-size:11px;color:rgba(255,255,255,.6);margin-top:2px">Built from your ${nAns} quiz answers</div>`:''}</div></div>`:'';
+  const teaser=gate?`<div style="text-align:center;margin-bottom:18px"><div style="display:inline-flex;align-items:center;gap:8px;background:rgba(245,228,32,.12);border:1px solid rgba(245,228,32,.3);border-radius:20px;padding:8px 16px;font-size:13px;font-weight:600;color:#F5E420">✓ Quiz complete${nAns?' · '+nAns+' answers':''}</div></div>`:'';
   const title=gate?`Almost there${d.fn?', '+d.fn:''}!`:login?'Sign in with a code':'Check your email';
-  const sub=gate?'Enter the 6-digit code we just emailed to unlock your results.':'We sent a 6-digit code to';
-  return`<div class="pg" style="background:linear-gradient(135deg,#0d0d1a 0%,#1a0828 100%);min-height:100vh;padding-top:${b+24}px"><div style="width:100%;max-width:440px;margin:0 auto;padding:0 24px">${teaser}<div style="text-align:center;margin-bottom:26px">${gate?'':'<div style="font-size:48px;margin-bottom:12px">📧</div>'}<div style="font-family:'Syne',sans-serif;font-weight:800;font-size:24px;color:#fff;margin-bottom:8px">${title}</div><p style="color:rgba(255,255,255,.55);font-size:14px;line-height:1.5">${sub}${gate?'':'<br>'} <strong style="color:#E535A0">${d.em||''}</strong></p></div><div style="display:flex;gap:10px;justify-content:center;margin-bottom:24px">${[0,1,2,3,4,5].map(i=>`<input id="otp-${i}" type="text" inputmode="numeric" autocomplete="${i===0?'one-time-code':'off'}" maxlength="1" style="width:46px;height:56px;text-align:center;font-size:24px;font-weight:700;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.15);border-radius:12px;color:#fff;font-family:'Syne',sans-serif;caret-color:#E535A0;outline:none" oninput="otpNext(this,${i})" onkeydown="otpKey(event,${i})" onfocus="this.style.borderColor='rgba(229,53,160,.8)'" onblur="this.style.borderColor='rgba(255,255,255,.15)'">`).join('')}</div>${fe.otp?`<div style="color:${fe.otp==='Verifying...'?'rgba(255,255,255,.6)':'#ff6b6b'};font-size:13px;text-align:center;margin-bottom:16px">${fe.otp==='Verifying...'?'':'⚠ '}${fe.otp}</div>`:''}<button onclick="doVerifyOTP()" style="width:100%;padding:16px;background:#E535A0;color:#fff;border:none;border-radius:14px;font-family:'Syne',sans-serif;font-weight:700;font-size:17px;cursor:pointer;box-shadow:0 4px 20px rgba(229,53,160,.4)">${gate?'Unlock My Results →':'Verify Code →'}</button><p style="text-align:center;margin-top:16px;font-size:13px;color:rgba(255,255,255,.45)">Wrong email? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="S._unlocking=false;st({scr:login?'login':'reg_email',reg:{...S.reg,_gate:false,_fe:{}}})">Go back</span></p><p style="text-align:center;margin-top:10px;font-size:13px;color:rgba(255,255,255,.45)">Didn't receive it? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="sendCode(false)">Resend</span></p></div></div>`;
+  const sub=gate?'Enter the 6-digit code we emailed to create your account.':'We sent a 6-digit code to';
+  return`<div class="pg" style="background:linear-gradient(135deg,#0d0d1a 0%,#1a0828 100%);min-height:100vh;padding-top:${b+24}px"><div style="width:100%;max-width:440px;margin:0 auto;padding:0 24px">${teaser}<div style="text-align:center;margin-bottom:26px">${gate?'':'<div style="font-size:48px;margin-bottom:12px">📧</div>'}<div style="font-family:'Syne',sans-serif;font-weight:800;font-size:24px;color:#fff;margin-bottom:8px">${title}</div><p style="color:rgba(255,255,255,.55);font-size:14px;line-height:1.5">${sub}${gate?'':'<br>'} <strong style="color:#E535A0">${d.em||''}</strong></p></div><div style="display:flex;gap:10px;justify-content:center;margin-bottom:24px">${[0,1,2,3,4,5].map(i=>`<input id="otp-${i}" type="text" inputmode="numeric" autocomplete="${i===0?'one-time-code':'off'}" maxlength="1" style="width:46px;height:56px;text-align:center;font-size:24px;font-weight:700;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.15);border-radius:12px;color:#fff;font-family:'Syne',sans-serif;caret-color:#E535A0;outline:none" oninput="otpNext(this,${i})" onkeydown="otpKey(event,${i})" onfocus="this.style.borderColor='rgba(229,53,160,.8)'" onblur="this.style.borderColor='rgba(255,255,255,.15)'">`).join('')}</div>${fe.otp?`<div style="color:${fe.otp==='Verifying...'?'rgba(255,255,255,.6)':'#ff6b6b'};font-size:13px;text-align:center;margin-bottom:16px">${fe.otp==='Verifying...'?'':'⚠ '}${fe.otp}</div>`:''}<button onclick="doVerifyOTP()" style="width:100%;padding:16px;background:#E535A0;color:#fff;border:none;border-radius:14px;font-family:'Syne',sans-serif;font-weight:700;font-size:17px;cursor:pointer;box-shadow:0 4px 20px rgba(229,53,160,.4)">${gate?'Create My Account →':'Verify Code →'}</button><p style="text-align:center;margin-top:16px;font-size:13px;color:rgba(255,255,255,.45)">Wrong email? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="S._unlocking=false;st({scr:login?'login':'reg_email',reg:{...S.reg,_gate:false,_fe:{}}})">Go back</span></p><p style="text-align:center;margin-top:10px;font-size:13px;color:rgba(255,255,255,.45)">Didn't receive it? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="sendCode(false)">Resend</span></p></div></div>`;
 }
 
 function otpNext(el,idx){
@@ -1101,7 +1101,9 @@ function doVerifyOTP(){
     }).catch(()=>{}).then(()=>{
       S._unlocking=false;S.needsProfile=false;
       syncToGHL('signup');
-      doSearch();
+      saveQuizProgress();
+      st({scr:'dash'});
+      setTimeout(()=>toast('✓ Account created — your quiz is saved!'),500);
     });
   }).catch(()=>{st({reg:{...reg,_fe:{otp:'Connection error — please check your internet.'}}});});
 }
@@ -1155,8 +1157,8 @@ function rRegFinish(){
   return`<div class="pg" style="background:linear-gradient(135deg,#0d0d1a 0%,#1a0828 100%);min-height:100vh;padding-top:${b+20}px"><div style="width:100%;max-width:440px;margin:0 auto;padding:0 24px">
     <div style="text-align:center;margin-bottom:26px">
       <div style="font-size:40px;margin-bottom:10px">🎯</div>
-      <div style="font-family:'Syne',sans-serif;font-weight:900;font-size:24px;color:#fff;line-height:1.2">Your results are <em style="color:#E535A0;font-style:normal">ready</em>, ${d.fn||''}!</div>
-      <p style="color:rgba(255,255,255,.5);font-size:13px;margin-top:8px;line-height:1.5">Create your free account to unlock your personalised destinations and save your results.</p>
+      <div style="font-family:'Syne',sans-serif;font-weight:900;font-size:24px;color:#fff;line-height:1.2">Quiz complete, <em style="color:#E535A0;font-style:normal">${d.fn||'traveler'}</em>!</div>
+      <p style="color:rgba(255,255,255,.5);font-size:13px;margin-top:8px;line-height:1.5">Create your free account to lock in your answers and get your personalised matches.</p>
     </div>
     <div style="margin-bottom:14px">
       <label style="display:block;color:rgba(255,255,255,.7);font-size:12px;font-weight:700;margin-bottom:8px;letter-spacing:.8px;text-transform:uppercase">Password</label>
@@ -1181,7 +1183,7 @@ function rRegFinish(){
       <input id="rf-cy" type="text" class="inp" placeholder="e.g. New York" value="${d.cy||''}" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.15);color:#fff;font-size:16px" oninput="this.style.borderColor='rgba(229,53,160,.6)'">
     </div>
     ${fe.gen?`<div style="color:#ff6b6b;font-size:13px;text-align:center;margin-bottom:12px;padding:10px;background:rgba(255,107,107,.1);border-radius:10px">⚠ ${fe.gen}</div>`:''}
-    <button onclick="doSendOTPFinish()" style="width:100%;padding:17px;background:linear-gradient(135deg,#E535A0,#c0208a);color:#fff;border:none;border-radius:14px;font-family:'Syne',sans-serif;font-weight:800;font-size:17px;cursor:pointer;box-shadow:0 4px 24px rgba(229,53,160,.45)">Unlock My Results →</button>
+    <button onclick="doSendOTPFinish()" style="width:100%;padding:17px;background:linear-gradient(135deg,#E535A0,#c0208a);color:#fff;border:none;border-radius:14px;font-family:'Syne',sans-serif;font-weight:800;font-size:17px;cursor:pointer;box-shadow:0 4px 24px rgba(229,53,160,.45)">Lock In My Quiz →</button>
     <p style="text-align:center;margin-top:12px;font-size:12px;color:rgba(255,255,255,.3)">We'll send a quick verification code to <strong style="color:rgba(255,255,255,.5)">${d.em||''}</strong></p>
   </div></div>`;
 }
@@ -3278,7 +3280,7 @@ function render(){
   const _sp=document.getElementById('et-splash');
   if(_sp&&!_sp._done){_sp._done=true;setTimeout(()=>{_sp.classList.add('fade');setTimeout(()=>_sp.remove(),600);},1400);}
   // Guard: no user on protected screen → login
-  const _pub=['login','reg','onboarding','shared_preview','forgot','reset_password','privacy','share_card','intro','reg_email','reg_otp','reg_profile','reg_finish'];
+  const _pub=['login','reg','onboarding','shared_preview','forgot','reset_password','privacy','share_card','intro','reg_email','reg_otp','reg_profile','reg_finish','quiz_intro','questionnaire','qd','chapter','quiz_review','fu','loading','search_error'];
   if(!S.user&&!_pub.includes(S.scr)){S.scr='login';}
   const app=document.getElementById('app');let h='';
   switch(S.scr){
