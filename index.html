@@ -349,7 +349,7 @@ function noteEdit(id,type,detail){
   return syncDestinationToSupabase(id);
 }
 // Email everyone else on the trip (works even when their app is closed).
-// Edits are batched: one email goes out ~90s after the last change, or when you leave the app.
+// Edits are batched: one email goes out ~4s after the last change, or when you leave the app.
 let _nq={},_nqTimer=null;
 function queueNotify(id,type,detail){
   const sd=S.shareData[id];
@@ -357,7 +357,7 @@ function queueNotify(id,type,detail){
   const q=_nq[id]||(_nq[id]={token:sd.token,edits:[]});
   if(type==='note'||type==='dates')q.edits=q.edits.filter(e=>e.type!==type);
   q.edits.push({type,detail:String(detail||'').slice(0,80),ts:Date.now()});
-  clearTimeout(_nqTimer);_nqTimer=setTimeout(flushNotify,90000);
+  clearTimeout(_nqTimer);_nqTimer=setTimeout(flushNotify,4000);
 }
 function flushNotify(){
   clearTimeout(_nqTimer);
