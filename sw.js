@@ -1,6 +1,11 @@
 // Experience Travel service worker: shows push notifications even when the app is closed.
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil(
+  // Clear any old cached copies of the app so people always get the newest version
+  caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).then(() => self.clients.claim())
+));
+// No caching: always fetch the latest app from the network.
+self.addEventListener('fetch', () => {});
 
 self.addEventListener('push', (event) => {
   let d = {};
