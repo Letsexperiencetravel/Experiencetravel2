@@ -243,7 +243,7 @@ async function supaSignIn(email,password){
   const {data:profile}=await supa.from('profiles').select('*').eq('id',data.user.id).single();
   return{user:data.user,profile};
 }
-async function supaSignOut(){unsubscribeAll();
+async function supaSignOut(){unsubscribeAll();await disablePush();
   await supa.auth.signOut();
   localStorage.removeItem(STORAGE_KEY);
 }
@@ -375,6 +375,7 @@ function sumEdits(edits){
 }
 // Called when the notes close (or the app is left): one banner + one email for everything done in that session.
 function finishNotes(id){
+  flushNoteSave();
   const q=_nq[id];
   if(!q||!q.edits.length)return;
   delete _nq[id];
@@ -384,15 +385,15 @@ function finishNotes(id){
   n.lastEdit={type:'session',detail:sumEdits(q.edits),by:myDisplayName(),email:S.user?.email||'',ts:now};
   S.notes[id]=n;saveState();saveQuizProgress();
   syncDestinationToSupabase(id);
-  sendNotifyEmail(id,q);
+  sendNotifyEmail(id,q,now);
 }
-function sendNotifyEmail(id,q){
+function sendNotifyEmail(id,q,batch){
   if(!S._jwt)return;
   const s=S.saved.find(x=>x.id===id);
   try{
     fetch('/api/notify-trip',{method:'POST',keepalive:true,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+S._jwt},
-      body:JSON.stringify({token:q.token,edits:q.edits,by:myDisplayName(),tripName:s?tripLabel(s):'',city:s?s.city:''})
+      body:JSON.stringify({token:q.token,edits:q.edits,summary:sumEdits(q.edits),batch:batch||Date.now(),by:myDisplayName(),tripName:s?tripLabel(s):'',city:s?s.city:''})
     }).then(r=>r.json().then(j=>console.log('notify-trip',r.status,j))).catch(e=>console.warn('notify-trip failed',e));
   }catch(e){}
 }
@@ -416,16 +417,75 @@ function pollShared(){
 setInterval(pollShared,15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(pollShared,300);});
 let _noteTimer=null;
+let _notePend=null;
+function flushNoteSave(){
+  clearTimeout(_noteTimer);
+  const p=_notePend;_notePend=null;
+  if(!p)return;
+  const n=getNotes(p.id);
+  if((n.text||'')===p.val)return;
+  n.text=p.val;
+  n.savedBy=myDisplayName();
+  n.savedAt=new Date().toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  noteEdit(p.id,'note','');
+}
 function noteAutoSave(id,val){
   clearTimeout(_noteTimer);
-  _noteTimer=setTimeout(()=>{
-    const n=getNotes(id);
-    if((n.text||'')===val)return;
-    n.text=val;
-    n.savedBy=myDisplayName();
-    n.savedAt=new Date().toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
-    noteEdit(id,'note','');
-  },700);
+  _notePend={id,val};
+  _noteTimer=setTimeout(flushNoteSave,700);
+}
+
+// ===== Push notifications (work when the app is closed) =====
+function pushSupported(){return('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);}
+function b64ToU8(b){const p='='.repeat((4-b.length%4)%4);const r=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));const o=new Uint8Array(r.length);for(let i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o;}
+async function enablePush(ask){
+  try{
+    if(!pushSupported()||!S.user)return'unsupported';
+    if(Notification.permission==='denied')return'denied';
+    if(Notification.permission!=='granted'){
+      if(!ask)return'off';
+      const r=await Notification.requestPermission();
+      if(r!=='granted')return'denied';
+    }
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub){
+      const kr=await fetch('/api/notify-trip');const kj=await kr.json();
+      if(!kj.vapidPublicKey)return'server';
+      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToU8(kj.vapidPublicKey)});
+    }
+    const k=sub.toJSON();
+    const {error}=await supa.from('push_subscriptions').upsert({user_id:S.user.id,email:(S.user.email||'').toLowerCase(),endpoint:k.endpoint,p256dh:k.keys.p256dh,auth:k.keys.auth},{onConflict:'endpoint'});
+    if(error){console.warn('push save',error.message);return'server';}
+    window._pushOn=true;
+    return'on';
+  }catch(e){console.warn('enablePush',e);return'error';}
+}
+async function disablePush(){
+  try{
+    window._pushOn=false;
+    if(!('serviceWorker' in navigator))return;
+    const reg=await navigator.serviceWorker.getRegistration();
+    const sub=reg&&await reg.pushManager.getSubscription();
+    if(sub){const ep=sub.endpoint;try{await supa.from('push_subscriptions').delete().eq('endpoint',ep);}catch(e){}try{await sub.unsubscribe();}catch(e){}}
+  }catch(e){}
+}
+window.turnOnPush=async function(){
+  const r=await enablePush(true);
+  if(r==='on')toast('🔔 Notifications are on for this device');
+  else if(r==='denied')toast('Notifications are blocked — turn them on in your phone settings for this app');
+  else if(r==='unsupported')toast('Add the app to your Home Screen first to get notifications');
+  else toast("Couldn't turn on notifications — try again in a moment");
+  if(S.notesId){const h=rNotes();if(h)showModalDirect(h);}
+};
+function pushRow(){
+  if(window._pushOn||(pushSupported()&&Notification.permission==='granted'&&window._pushChecked))return'';
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+  if(!pushSupported()){
+    return ios?'<div style="margin-bottom:14px;padding:10px 12px;background:#FFF7E6;border:1px solid #F5D78E;border-radius:10px;font-size:12px;color:#7a5a00">🔔 To get notifications on iPhone, tap Share → <b>Add to Home Screen</b>, then open the app from your Home Screen.</div>':'';
+  }
+  if(Notification.permission==='denied')return'<div style="margin-bottom:14px;padding:10px 12px;background:#F8F4EF;border-radius:10px;font-size:12px;color:#666">🔕 Notifications are blocked for this app. Turn them on in your phone or browser settings.</div>';
+  return'<div style="margin-bottom:14px;padding:10px 12px;background:#FDEBF5;border:1px solid #F5B7DD;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:10px"><div style="font-size:12px;color:#7a1d55;line-height:1.4">🔔 Get notified when others update this trip — even when the app is closed.</div><button onclick="turnOnPush()" style="flex-shrink:0;background:#E535A0;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer">Turn on</button></div>';
 }
 function getNotes(id){
   try{
@@ -1540,7 +1600,7 @@ function loadUserFromSupabase(u, wasUpgraded, sessionId){
             }
           });
         },1500);
-        setTimeout(syncSharedTrips,2200);
+        setTimeout(syncSharedTrips,2200);setTimeout(()=>{enablePush(false).then(()=>{window._pushChecked=true;});},3000);
       }
 
       // Handle Stripe upgrade redirect
@@ -1725,7 +1785,7 @@ function showSharedNotification(cityName, message){
   setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .5s';setTimeout(()=>el.remove(),500);},4000);
   
   // Browser push notification (if permission granted)
-  if(Notification.permission==='granted'){
+  if(!window._pushOn&&Notification.permission==='granted'){
     try{
       new Notification('Experience Travel — '+cityName,{
         body:message,
@@ -2631,6 +2691,7 @@ function rNotes(){
   const rows=n.todos.map(t=>`<div class="todo-row ${t.done?'done-row':''}" data-tid="${t.id}"><div class="todo-chk" onclick="toggleTodo('${id}',${t.id})">${t.done?'✓':''}</div><input class="todo-txt" type="text" value="${t.text.replace(/"/g,'&quot;')}" onchange="updateTodoText('${id}',${t.id},this.value)" ${t.done?'style="text-decoration:line-through;color:#aaa"':''}/><div class="todo-ord"><button onclick="moveTodo('${id}',${t.id},-1)">▲</button><button onclick="moveTodo('${id}',${t.id},1)">▼</button></div><button class="todo-del" onclick="deleteTodo('${id}',${t.id})">✕</button></div>`).join('');
   return`<div class="ov" onclick="if(event.target.classList.contains('ov'))st({showNotes:false})" style="z-index:350"><div class="md" style="max-width:500px"><div style="padding:20px 22px 0;display:flex;align-items:flex-start;justify-content:space-between"><div><div style="font-family:'Syne',sans-serif;font-size:18px;font-weight:800;color:#111">${isST?'🌴 ':' 📝 '}${header}</div><div style="font-size:12.5px;color:#999;margin-top:3px">${sub} · <span onclick="renameTrip('${id}')" style="color:${P};cursor:pointer;font-weight:600">✏️ Rename</span></div></div><button onclick="hideModalDirect()" style="background:#F2EDE5;border:1.5px solid rgba(0,0,0,.1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:15px;color:#666">✕</button></div>
   <div style="padding:16px 22px 24px">
+  ${S.shareData[id]?.token?pushRow():''}
   <div style="margin-bottom:16px">
               </div>
         <div style="margin-bottom:18px"><div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#888;margin-bottom:8px">${isST?'Trip Notes':'Your Notes'}</div><textarea id="note-text" style="width:100%;height:80px;padding:12px;background:#F8F4EF;border:1.5px solid rgba(0,0,0,.1);border-radius:10px;font-family:'Inter',sans-serif;font-size:13px;color:#111;resize:vertical;outline:none;line-height:1.6" placeholder="${ph}" oninput="noteAutoSave('${id}',this.value)">${escH(n.text||'')}</textarea><button onclick="saveNote('${id}')" style="display:inline-flex;align-items:center;padding:7px 16px;background:${P};color:#fff;border:none;border-radius:8px;font-family:'Syne',sans-serif;font-size:12px;font-weight:700;cursor:pointer;margin-top:8px">Save Notes</button>${n.savedBy?`<div style="font-size:11px;color:#aaa;margin-top:8px">Last saved by <strong>${n.savedBy}</strong> · ${n.savedAt}</div>`:''}</div>
@@ -2775,7 +2836,7 @@ ${tab==='password'?`<div class="asec"><h4>Change Password</h4>${S.acPwMsg?`<div 
 ${tab==='profile'?`<div class="asec"><h4>Quiz Profile</h4><div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><div style="flex:1;background:var(--D3);border-radius:8px;overflow:hidden;height:6px"><div style="height:100%;background:linear-gradient(90deg,${Y},${P});width:${Math.round(Object.keys(S.ans).length/30*100)}%"></div></div><span style="font-size:12px;color:rgba(255,255,255,.5)">${Object.keys(S.ans).length}/30</span></div><p style="font-size:13px;color:rgba(255,255,255,.5);line-height:1.6;margin-bottom:16px">Retake anytime to update and get fresh results.</p><button onclick="st({scr:'quiz_intro',ans:{},qi:0,showAc:false})" style="display:block;width:100%;padding:10px 18px;background:var(--D3);border:1.5px solid rgba(255,255,255,.15);border-radius:10px;font-family:'Syne',sans-serif;font-size:13px;font-weight:700;color:#fff;cursor:pointer">Retake Quiz</button></div>`:''}
 ${!S.isPro?`<div class="asec"><button onclick="st({showPW:true,showAc:false})" style="display:block;width:100%;padding:10px 18px;background:${Y};color:${DK};border:2.5px solid #D4C000;border-radius:10px;font-family:'Syne',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Upgrade to Pro — Unlimited Searches</button></div>`:''}
 <div style="padding:8px 18px 2px"><button onclick="st({scr:'privacy',prevScr:'dash'})" style="background:none;border:none;color:#888;font-size:13px;cursor:pointer;padding:0;text-decoration:underline">Privacy Policy</button> &nbsp;<button onclick="st({scr:'terms',prevScr:'dash'})" style="background:none;border:none;color:#888;font-size:13px;cursor:pointer;padding:0;text-decoration:underline">Terms</button></div>
-<div style="padding:14px 18px">${bPo('Sign Out',"supa.auth.signOut();st({scr:'login',user:null,showAc:false,freeCnt:0,proCnt:0,topupCount:0,isPro:false,lc:0})")}</div>
+<div style="padding:14px 18px">${bPo('Sign Out',"disablePush().finally(()=>supa.auth.signOut());st({scr:'login',user:null,showAc:false,freeCnt:0,proCnt:0,topupCount:0,isPro:false,lc:0})")}</div>
 </div></div>`}
 window.upAcS=function(){const el=document.getElementById('acpwstr');if(!el)return;const v=document.getElementById('pw1')?.value||'';const{sc,lb,co}=pwS(v);if(sc>0){const sg=Array.from({length:4},(_,i)=>`<div class="pws-s ${i<sc?(sc<=1?'wk':sc<=2?'fr':'gd'):''}"></div>`).join('');el.innerHTML=`<div class="pws">${sg}</div><div style="font-size:10px;font-weight:600;color:${co};margin-top:4px">${lb}</div>`}else el.innerHTML=''};
 function svAc(){
