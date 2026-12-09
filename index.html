@@ -264,7 +264,7 @@ async function supaSaveDestination(userId,item){
       country:item.country,flag:item.flag,score:item.score,
       score_label:item.scoreLabel,trip_type:item.tt,
       notes_data:notes||null,share_data:share||null,
-      dest_data:{highlights:item.highlights||[],costOfLiving:item.costOfLiving||null,visaInfo:item.visaInfo||null,safety:item.safety||null,neighbourhoods:item.neighbourhoods||[],bestTimeToVisit:item.bestTimeToVisit||null}
+      dest_data:{tripName:item.tripName||'',highlights:item.highlights||[],costOfLiving:item.costOfLiving||null,visaInfo:item.visaInfo||null,safety:item.safety||null,neighbourhoods:item.neighbourhoods||[],bestTimeToVisit:item.bestTimeToVisit||null}
     };
     // Try update first, then insert if not exists
     const {data:existing,error:selErr}=await supa.from('saved_destinations')
@@ -293,6 +293,99 @@ async function supaLoadDestinations(userId){
 }
 async function supaUpdateProfile(userId,updates){
   await supa.from('profiles').update(updates).eq('id',userId);
+}
+function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function tripLabel(t){return (t&&t.tripName)?t.tripName:(t?t.city:'');}
+function myDisplayName(){const u=S.user||{};return u.firstName||u.name||'Someone';}
+function editMsg(le){
+  const by=le.by||'Someone',d=le.detail?'“'+le.detail+'”':'';
+  switch(le.type){
+    case 'note':return by+' updated the notes';
+    case 'todo_add':return by+' added '+d+' to the checklist';
+    case 'todo_done':return by+' checked off '+d;
+    case 'todo_undone':return by+' unchecked '+d;
+    case 'todo_del':return by+' removed '+d+' from the checklist';
+    case 'todo_edit':return by+' edited '+d;
+    case 'dates':return by+' changed the trip dates';
+    case 'rename':return le.detail?by+' renamed the trip to '+d:by+' reset the trip name';
+    default:return by+' updated the plan';
+  }
+}
+function applyRemoteTripName(cityId,notes){
+  if(!notes||notes.tripName===undefined)return;
+  const s=S.saved.find(x=>x.id===cityId);
+  if(!s||(s.tripName||'')===(notes.tripName||''))return;
+  s.tripName=notes.tripName||'';
+  S.saved=[...S.saved];
+  saveState();
+  syncDestinationToSupabase(cityId);
+  if(S.scr==='dash'||S.showSv)render();
+}
+function announceRemoteEdit(cityId,notes){
+  const le=notes&&notes.lastEdit;
+  if(!le||le.type==='quiet')return;
+  if(le.email&&S.user?.email&&le.email.toLowerCase()===S.user.email.toLowerCase())return;
+  if(!S.shareData[cityId])S.shareData[cityId]={people:[]};
+  const seen=S.shareData[cityId].seenTs||0;
+  if((le.ts||0)<=seen)return;
+  S.shareData[cityId].seenTs=le.ts||Date.now();
+  saveState();
+  const s=S.saved.find(x=>x.id===cityId);
+  showSharedNotification(s?tripLabel(s):'Shared trip',editMsg(le));
+}
+let _syncWarnAt=0;
+function syncWarn(){
+  if(Date.now()-_syncWarnAt<30000)return;
+  _syncWarnAt=Date.now();
+  toast("Saved on this device, but couldn't sync to the shared trip");
+}
+function noteEdit(id,type,detail){
+  const n=getNotes(id);
+  n.updatedAt=Date.now();
+  n.lastEdit={type,detail:String(detail||'').slice(0,80),by:myDisplayName(),email:S.user?.email||'',ts:n.updatedAt};
+  S.notes[id]=n;
+  saveState();saveQuizProgress();
+  queueNotify(id,type,detail);
+  return syncDestinationToSupabase(id);
+}
+// Email everyone else on the trip (works even when their app is closed).
+// Edits are batched: one email goes out ~90s after the last change, or when you leave the app.
+let _nq={},_nqTimer=null;
+function queueNotify(id,type,detail){
+  const sd=S.shareData[id];
+  if(!sd?.token||type==='quiet')return;
+  const q=_nq[id]||(_nq[id]={token:sd.token,edits:[]});
+  if(type==='note'||type==='dates')q.edits=q.edits.filter(e=>e.type!==type);
+  q.edits.push({type,detail:String(detail||'').slice(0,80),ts:Date.now()});
+  clearTimeout(_nqTimer);_nqTimer=setTimeout(flushNotify,90000);
+}
+function flushNotify(){
+  clearTimeout(_nqTimer);
+  const batches=Object.entries(_nq);_nq={};
+  if(!batches.length||!S._jwt)return;
+  batches.forEach(([id,q])=>{
+    const s=S.saved.find(x=>x.id===id);
+    try{
+      fetch('/api/notify-trip',{method:'POST',keepalive:true,
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+S._jwt},
+        body:JSON.stringify({token:q.token,edits:q.edits,by:myDisplayName(),tripName:s?tripLabel(s):'',city:s?s.city:''})
+      }).catch(()=>{});
+    }catch(e){}
+  });
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNotify();});
+window.addEventListener('pagehide',flushNotify);
+let _noteTimer=null;
+function noteAutoSave(id,val){
+  clearTimeout(_noteTimer);
+  _noteTimer=setTimeout(()=>{
+    const n=getNotes(id);
+    if((n.text||'')===val)return;
+    n.text=val;
+    n.savedBy=myDisplayName();
+    n.savedAt=new Date().toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+    noteEdit(id,'note','');
+  },700);
 }
 function getNotes(id){
   try{
@@ -339,6 +432,7 @@ window.addEventListener('appinstalled',()=>{
 // Listen for auth state changes (handles email confirmation)
 function initAuthListener(){
   supa.auth.onAuthStateChange((event,session)=>{
+    S._jwt=session?.access_token||null;
     if(event==='PASSWORD_RECOVERY'&&session){
       history.replaceState({},'','/');
       st({scr:'reset_password',resetReady:true});
@@ -521,43 +615,34 @@ function hideModalDirect(){
   S.showNotes=false;S.showShare=false;S.notesId=null;S.shareId=null;
 }
 
-function refreshSharedNotes(cityId){
-  if(!cityId)return;
-  // Find the share token for this city
-  const sd=S.shareData[cityId];
-  const token=sd?.token;
-  if(!token)return;
-  // Pull master notes from shared_trips.shared_notes
+function refreshSharedNotes(cityId,done){
+  const token=S.shareData[cityId]?.token;
+  if(!cityId||!token){if(done)done(false);return;}
   supa.from('shared_trips').select('shared_notes').eq('token',token).maybeSingle()
     .then(({data})=>{
+      let changed=false;
       if(data?.shared_notes){
         const notes=typeof data.shared_notes==='object'?data.shared_notes:JSON.parse(data.shared_notes||'{}');
-        // Only update if shared copy is different (has more todos etc)
-        const local=S.notes[cityId]||{todos:[]};
-        const sharedTodos=(notes.todos||[]).length;
-        const localTodos=(local.todos||[]).length;
-        if(sharedTodos>=localTodos){
-          S.notes[cityId]=notes;
-          saveState();
-          console.log('Refreshed shared notes for',cityId,'todos:',sharedTodos);
-        }
+        const local=S.notes[cityId];
+        const mu=notes.updatedAt||0,lu=local?.updatedAt||0;
+        const take=!local||mu>lu||(!mu&&!lu&&(notes.todos||[]).length>(local.todos||[]).length);
+        if(take){S.notes[cityId]=notes;saveState();changed=true;applyRemoteTripName(cityId,notes);announceRemoteEdit(cityId,notes);}
       }
-    }).catch(()=>{});
+      if(done)done(changed);
+    }).catch(()=>{if(done)done(false);});
 }
 function openNotesDirect(id){
   S.notesId=id;
-  // If this destination has a share token, refresh notes from master copy first
-  const token=S.shareData[id]?.token;
-  if(token){
-    refreshSharedNotes(id);
-    setTimeout(()=>{
-      const h=rNotes();
-      if(h)showModalDirect(h);
-    },300); // brief delay to let refresh complete
-  }else{
-    const h=rNotes();
-    if(!h){hideModalDirect();return;}
-    showModalDirect(h);
+  const h=rNotes();
+  if(!h){hideModalDirect();return;}
+  showModalDirect(h);
+  if(S.shareData[id]?.token){
+    refreshSharedNotes(id,(changed)=>{
+      if(!changed||S.notesId!==id)return;
+      const ae=document.activeElement;
+      if(ae&&(ae.id==='note-text'||ae.id==='ntodo-inp'||(ae.classList&&ae.classList.contains('todo-txt'))))return;
+      const h2=rNotes();if(h2)showModalDirect(h2);
+    });
   }
 }
 function openShareDirect(id){
@@ -716,19 +801,18 @@ function nQ(){
 }
 window.toggleCmp=function(id,tt){const already=S.cmpSel.find(x=>x.id===id);if(already){S.cmpSel=S.cmpSel.filter(x=>x.id!==id)}else if(S.cmpSel.filter(x=>x.tt===tt).length>=2){toast('Select only 2 of the same type to compare')}else{const item=S.saved.find(x=>x.id===id);if(item)S.cmpSel=[...S.cmpSel,item]}render();saveState();};
 window.toggleTodo=function(id,tid){
-  const n=getNotes(id);
+  const n=getNotes(id);const t0=n.todos.find(t=>t.id===tid);
   n.todos=n.todos.map(t=>t.id===tid?{...t,done:!t.done}:t);
   S.notes[id]=n;
-  saveState();
-  saveQuizProgress();
-  syncDestinationToSupabase(id);
+  noteEdit(id,t0&&!t0.done?'todo_done':'todo_undone',t0?t0.text:'');
   openNotesDirect(id);
-};;
+};
 window.deleteTodo=function(id,tid){
-  const n=getNotes(id);n.todos=n.todos.filter(t=>t.id!==tid);S.notes[id]=n;
-  saveState();saveQuizProgress();syncDestinationToSupabase(id);
+  const n=getNotes(id);const t0=n.todos.find(t=>t.id===tid);
+  n.todos=n.todos.filter(t=>t.id!==tid);S.notes[id]=n;
+  noteEdit(id,'todo_del',t0?t0.text:'');
   openNotesDirect(id);
-}
+};
 window.moveTodo=function(id,tid,dir){
   const n=getNotes(id);
   const idx=n.todos.findIndex(t=>t.id===tid);
@@ -736,48 +820,60 @@ window.moveTodo=function(id,tid,dir){
   if(ni<0||ni>=n.todos.length)return;
   const arr=[...n.todos];
   [arr[idx],arr[ni]]=[arr[ni],arr[idx]];
-  n.todos=arr;
-  S.notes[id]=n;
-  saveState();
-  saveQuizProgress();
-  syncDestinationToSupabase(id);
+  n.todos=arr;S.notes[id]=n;
+  noteEdit(id,'quiet','');
   openNotesDirect(id);
 };
 window.updateTodoText=function(id,tid,val){
   const n=getNotes(id);
   n.todos=(n.todos||[]).map(t=>t.id===tid?{...t,text:val}:t);
   S.notes[id]=n;
-  saveState();
-  saveQuizProgress();
+  noteEdit(id,'todo_edit',val);
 };
 window.addTodo=function(id){
   const inp=document.getElementById('ntodo-inp');
   if(!inp||!inp.value.trim())return;
+  const text=inp.value.trim();
   const n=getNotes(id);
-  n.todos=[...(n.todos||[]),{id:Date.now(),text:inp.value.trim(),done:false}];
+  n.todos=[...(n.todos||[]),{id:Date.now(),text,done:false}];
   S.notes[id]=n;
-  saveState();
-  saveQuizProgress();
-  syncDestinationToSupabase(id);
+  noteEdit(id,'todo_add',text);
   openNotesDirect(id);
 };
-window.updNoteDate=function(id,key,val){const n=getNotes(id);n[key]=val;S.notes[id]=n;
-  saveState();};
-window.updNoteDate=function(id,field,val){const n=getNotes(id);n[field]=val;S.notes[id]=n;render()};
+window.updNoteDate=function(id,field,val){
+  const n=getNotes(id);n[field]=val;S.notes[id]=n;
+  noteEdit(id,'dates','');
+  openNotesDirect(id);
+};
 window.saveNote=function(id){
   const ta=document.getElementById('note-text');
+  clearTimeout(_noteTimer);
   if(ta){
     const n=getNotes(id);
     n.text=ta.value;
-    n.savedBy=S.user?((S.user.firstName||'')+(S.user.lastName?' '+S.user.lastName:'')):'You';
+    n.savedBy=myDisplayName();
     n.savedAt=new Date().toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
     S.notes[id]=n;
-    saveState();
-    saveQuizProgress();
-    syncDestinationToSupabase(id);
+    noteEdit(id,'note','').then(()=>toast('Notes saved!'));
   }
-  toast('Notes saved!');
   openNotesDirect(id);
+};
+window.renameTrip=function(id){
+  const s=S.saved.find(x=>x.id===id);if(!s)return;
+  showModalDirect(`<div class="ov" onclick="if(event.target.classList.contains('ov')){hideModalDirect();if(S.showSv)render();}" style="z-index:400"><div class="md" style="max-width:420px"><div style="padding:22px"><div style="font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#111;margin-bottom:4px">Rename trip</div><div style="font-size:12.5px;color:#999;margin-bottom:14px">${escH(s.city+', '+s.country)}</div><input id="trip-name-inp" class="inp" type="text" maxlength="40" value="${escH(s.tripName||'')}" placeholder="e.g. Honeymoon in ${escH(s.city)}" style="width:100%;padding:11px 13px;font-size:14px" onkeydown="if(event.key==='Enter')saveTripName('${id}')"/><div style="display:flex;gap:8px;margin-top:14px"><button onclick="saveTripName('${id}')" style="flex:1;padding:11px;background:${P};color:#fff;border:none;border-radius:10px;font-family:'Syne',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Save name</button><button onclick="hideModalDirect()" style="padding:11px 16px;background:#F2EDE5;color:#666;border:1.5px solid rgba(0,0,0,.1);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">Cancel</button></div>${s.tripName?`<div style="text-align:center;margin-top:10px"><span onclick="document.getElementById('trip-name-inp').value='';saveTripName('${id}')" style="font-size:12px;color:#999;cursor:pointer;text-decoration:underline">Reset to ${escH(s.city)}</span></div>`:''}</div></div></div>`);
+  setTimeout(()=>{const i=document.getElementById('trip-name-inp');if(i){i.focus();i.select();}},60);
+};
+window.saveTripName=function(id){
+  const v=(document.getElementById('trip-name-inp')?.value||'').trim().slice(0,40);
+  const s=S.saved.find(x=>x.id===id);if(!s)return;
+  s.tripName=v;S.saved=[...S.saved];
+  if(S.shareData[id]?.token){const n=getNotes(id);n.tripName=v;S.notes[id]=n;noteEdit(id,'rename',v);}
+  else{saveState();syncDestinationToSupabase(id);}
+  const reopen=S.notesId===id;
+  hideModalDirect();
+  render();
+  if(reopen)openNotesDirect(id);
+  toast(v?'Trip renamed':'Trip name reset');
 };
 window.shareViaMethod=function(id,method){const saved=S.saved.find(x=>x.id===id);if(!saved)return;const link='https://'+getShareLink(id);const note=S.shareData[id]?.note||'';const msg='Check out '+saved.city+', '+saved.country+' on Experience Travel!'+(note?'\n'+note:'')+'\n'+link;if(method==='copy'){navigator.clipboard?.writeText(link).catch(()=>{});toast('Link copied!')}else if(method==='native'){if(navigator.share){navigator.share({title:'Experience Travel — '+saved.city,text:msg,url:link}).catch(()=>{})}else{navigator.clipboard?.writeText(link).catch(()=>{});toast('Link copied!')}}else if(method==='whatsapp'){window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank')}else if(method==='email'){window.open('mailto:?subject='+encodeURIComponent(saved.city+' on Experience Travel')+'&body='+encodeURIComponent(msg),'_blank')}};
 
@@ -883,7 +979,7 @@ window.removeSharePerson=function(idOrEl,email){
       supa.from('shared_trips').update({people:JSON.stringify(sd.people)})
         .eq('token',sd.token).then(()=>{}).catch(()=>{});
       fetch('/api/remove-shared-dest',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({recipientEmail:em,cityId:id,requestingUserId:S.user.id})})
+        body:JSON.stringify({recipientEmail:em,cityId:id+'__'+String(sd.token||'').slice(0,8),requestingUserId:S.user.id})})
         .then(r=>r.json()).then(d=>console.log('remove-shared-dest:',d)).catch(()=>{});
       if(saved){sendRemovalEmail(em,saved.city,saved.flag||'',S.user?.firstName||S.user?.name||'Someone');}
     }
@@ -1166,6 +1262,7 @@ function doVerifyOTP(){
   supa.auth.verifyOtp({email:em,token,type:'email'}).then(({data,error})=>{
     if(error){st({reg:{...reg,_fe:{otp:error.message}}});return;}
     const u=data.user;
+    if(data.session?.access_token)S._jwt=data.session.access_token;
     if(mode==='login'){S._unlocking=false;loadUserFromSupabase(u,false,'');return;}
     // Unlock flow: create/refresh account, keep quiz answers, then run the search
     S.user={id:u.id,firstName:fn,lastName:'',email:em,name:fn||em.split('@')[0]};
@@ -1378,7 +1475,7 @@ function loadUserFromSupabase(u, wasUpgraded, sessionId){
           id:r.city_id,city:r.city,country:r.country,flag:r.flag,
           score:r.score,scoreLabel:r.score_label,tt:r.trip_type,
           date:new Date(r.created_at).toLocaleDateString(),
-          highlights:dd.highlights||[],costOfLiving:dd.costOfLiving||null,
+          tripName:dd.tripName||'',highlights:dd.highlights||[],costOfLiving:dd.costOfLiving||null,
           visaInfo:dd.visaInfo||null,safety:dd.safety||null,
           neighbourhoods:dd.neighbourhoods||[],bestTimeToVisit:dd.bestTimeToVisit||null
         });});
@@ -1401,6 +1498,7 @@ function loadUserFromSupabase(u, wasUpgraded, sessionId){
             }
           });
         },1500);
+        setTimeout(syncSharedTrips,2200);
       }
 
       // Handle Stripe upgrade redirect
@@ -1450,56 +1548,76 @@ function loadSharedTrip(token){
 function acceptSharedTrip(){
   const share=S.pendingShare?.data;
   if(!share||!S.user?.id)return;
-  const shareDd=share.dest_data||(typeof share.dest_data==='string'?JSON.parse(share.dest_data||'{}'):{});
+  // Same invite accepted twice -> don't duplicate
+  const dup=S.saved.find(x=>S.shareData[x.id]?.token&&S.shareData[x.id].token===share.token);
+  if(dup){
+    S.pendingShare=null;
+    toast('That trip is already in your destinations');
+    st({scr:'dash',showSv:true});
+    return;
+  }
+  const shareDd=typeof share.dest_data==='string'?JSON.parse(share.dest_data||'{}'):(share.dest_data||{});
+  // Always a brand-new trip, even if they already have the same city
+  const newId=share.city_id+'__'+String(share.token||genToken()).slice(0,8);
   const item={
-    id:share.city_id,city:share.city,country:share.country,
+    id:newId,city:share.city,country:share.country,
     flag:share.flag,score:share.score,scoreLabel:share.score_label,
     tt:share.trip_type,date:new Date().toLocaleDateString(),
+    tripName:'',
     highlights:shareDd.highlights||[],costOfLiving:shareDd.costOfLiving||null,
     visaInfo:shareDd.visaInfo||null,safety:shareDd.safety||null,
     neighbourhoods:shareDd.neighbourhoods||[],bestTimeToVisit:shareDd.bestTimeToVisit||null
   };
-  // Load master notes
   if(share.shared_notes){
     const sn=typeof share.shared_notes==='object'?share.shared_notes:JSON.parse(share.shared_notes||'{}');
-    if(sn&&Object.keys(sn).length>0)S.notes[item.id]=sn;
+    if(sn&&Object.keys(sn).length>0){S.notes[newId]=sn;if(sn.tripName)item.tripName=sn.tripName;}
   }else if(share.share_note){
-    const n=S.notes[item.id]||{text:'',todos:[],savedBy:'',savedAt:''};
-    if(!n.text)n.text=share.share_note;
-    S.notes[item.id]=n;
+    S.notes[newId]={text:share.share_note,todos:[],savedBy:'',savedAt:''};
   }
-  // Store share token so recipient can push edits back
-  if(!S.shareData[item.id])S.shareData[item.id]={people:[]};
-  S.shareData[item.id].token=share.token;
-  S.shareData[item.id].isReceivedShare=true;
-  // Add to saved list
-  if(!S.sIds.has(item.id)){
-    S.saved=[...S.saved,item];
-    S.sIds=new Set([...S.sIds,item.id]);
-  }
-  // Save to Supabase - includes share_data with token so it persists on next login
+  S.shareData[newId]={people:[],token:share.token,isReceivedShare:true,seenTs:(S.notes[newId]?.lastEdit?.ts)||Date.now()};
+  S.saved=[...S.saved,item];
+  S.sIds=new Set([...S.sIds,newId]);
   supaSaveDestination(S.user.id,item);
-  saveState();
-  saveQuizProgress();
-  // Mark as joined
+  saveState();saveQuizProgress();
   if(share.token&&S.user?.email){
     try{
       const people=JSON.parse(share.people||'[]');
-      const updated=people.map(p=>p.email===S.user?.email?{...p,joined:true,userId:S.user.id}:p);
-      supa.from('shared_trips').update({people:JSON.stringify(updated)})
-        .eq('token',share.token).then(()=>{}).catch(()=>{});
+      const updated=people.map(p=>(p.email||'').toLowerCase()===S.user.email.toLowerCase()?{...p,joined:true,userId:S.user.id}:p);
+      supa.from('shared_trips').update({people:JSON.stringify(updated)}).eq('token',share.token).then(()=>{}).catch(()=>{});
     }catch(e){}
   }
-  // Subscribe to realtime updates
-  setTimeout(()=>subscribeToSharedTrip(share.token,item.id,item.city),500);
+  setTimeout(()=>subscribeToSharedTrip(share.token,newId,item.city),500);
+  try{requestNotificationPermission();}catch(e){}
   S.pendingShare=null;
-  toast('✓ '+share.city+' added to your destinations!');
+  toast('✓ '+share.city+' added as a new trip!');
   st({scr:'dash',showSv:true});
 }
 
 // Track active realtime subscriptions
 let _realtimeSubs = {};
 
+function syncSharedTrips(){
+  (S.saved||[]).forEach(item=>{
+    const sd=S.shareData[item.id];
+    if(!sd?.token)return;
+    supa.from('shared_trips').select('token,people,owner_id').eq('token',sd.token).maybeSingle().then(({data,error})=>{
+      if(error)return;
+      if(sd.isReceivedShare){
+        let has=false;
+        if(data){try{has=JSON.parse(data.people||'[]').some(p=>(p.email||'').toLowerCase()===(S.user?.email||'').toLowerCase());}catch(e){has=true;}}
+        if(!has){
+          S.saved=S.saved.filter(x=>x.id!==item.id);S.sIds.delete(item.id);
+          delete S.shareData[item.id];delete S.notes[item.id];delete S.archived[item.id];
+          supa.from('saved_destinations').delete().eq('user_id',S.user.id).eq('city_id',item.id).then(()=>{}).catch(()=>{});
+          saveState();saveQuizProgress();render();
+          toast('Your access to '+tripLabel(item)+' has been removed');
+          return;
+        }
+      }
+      refreshSharedNotes(item.id);
+    }).catch(()=>{});
+  });
+}
 function subscribeToSharedTrip(token, cityId, cityName){
   if(!token||_realtimeSubs[token])return; // already subscribed
   console.log('Subscribing to realtime for', cityName, token);
@@ -1528,28 +1646,20 @@ function subscribeToSharedTrip(token, cityId, cityName){
           return;
         }
       }
-      const newNotes = payload.new?.shared_notes;
+      const newNotes=payload.new?.shared_notes;
       if(!newNotes)return;
-      const current = S.notes[cityId];
-      const currentTodos = (current?.todos||[]).length;
-      const newTodos = (typeof newNotes==='object'?newNotes:JSON.parse(newNotes||'{}')).todos||[];
-      // Update local notes
-      S.notes[cityId] = typeof newNotes==='object'?newNotes:JSON.parse(newNotes||'{}');
-      saveState();
-      saveQuizProgress();
-      // If notes modal is open for this city, refresh it
+      const parsed=typeof newNotes==='object'?newNotes:JSON.parse(newNotes||'{}');
+      const cur=S.notes[cityId];
+      if(cur&&(parsed.updatedAt||0)<=(cur.updatedAt||0))return; // our own edit or older
+      S.notes[cityId]=parsed;
+      saveState();saveQuizProgress();
+      applyRemoteTripName(cityId,parsed);
       if(S.notesId===cityId){
-        const h=rNotes();
-        if(h)showModalDirect(h);
+        const ae=document.activeElement;
+        const typing=ae&&(ae.id==='note-text'||ae.id==='ntodo-inp'||(ae.classList&&ae.classList.contains('todo-txt')));
+        if(!typing){const h=rNotes();if(h)showModalDirect(h);}
       }
-      // Show notification
-      const added = newTodos.length - currentTodos;
-      if(added>0){
-        const who = payload.new?.owner_name||'Someone';
-        showSharedNotification(cityName, who+' added '+added+' item'+(added>1?'s':'')+' to the plan');
-      } else if(newTodos.length !== currentTodos || JSON.stringify(newNotes)!==JSON.stringify(current)){
-        showSharedNotification(cityName, 'Plan notes were updated');
-      }
+      announceRemoteEdit(cityId,parsed);
     })
     .subscribe((status)=>{
       console.log('Realtime status for', cityName+':', status);
@@ -1565,10 +1675,10 @@ function unsubscribeAll(){
 }
 
 function showSharedNotification(cityName, message){
-  // In-app toast with city name
+  // In-app toast with trip name (text is escaped: collaborators control it)
   const el=document.createElement('div');
   el.style.cssText='position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1a1a2e;border:1px solid #E535A0;color:#fff;padding:12px 20px;border-radius:12px;font-size:13px;font-weight:600;z-index:9999;max-width:300px;text-align:center;box-shadow:0 4px 20px rgba(229,53,160,.3)';
-  el.innerHTML='<div style="font-size:10px;color:#E535A0;font-weight:700;letter-spacing:.1em;margin-bottom:3px">'+cityName.toUpperCase()+'</div>'+message;
+  el.innerHTML='<div style="font-size:10px;color:#E535A0;font-weight:700;letter-spacing:.1em;margin-bottom:3px">'+escH(String(cityName).toUpperCase())+'</div>'+escH(message);
   document.body.appendChild(el);
   setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .5s';setTimeout(()=>el.remove(),500);},4000);
   
@@ -2170,27 +2280,23 @@ function openSaved(id,e){
   st({selR:{city:s.city,country:s.country,flag:s.flag,score:s.score,scoreLabel:s.scoreLabel||'Match',highlights:s.highlights||[]},det,dTab:isST?'overview':'overview',showSv:false});
 }
 function syncDestinationToSupabase(cityId){
-  if(!S.user?.id)return;
+  if(!S.user?.id)return Promise.resolve();
   const item=S.saved.find(x=>x.id===cityId);
-  if(item){
-    supaSaveDestination(S.user.id,item)
-      .then(()=>console.log('Synced:',cityId))
-      .catch(e=>console.error('Sync failed:',e));
-  }
-  // Push notes to shared_trips master copy if this city has a token
-  const sd=S.shareData[cityId];
-  const token=sd?.token;
+  const jobs=[];
+  if(item)jobs.push(supaSaveDestination(S.user.id,item));
+  const token=S.shareData[cityId]?.token;
   if(token){
     const notes=S.notes[cityId]||null;
-    console.log('Pushing shared_notes for',cityId,'token:',token,'notes:',!!notes);
-    supa.from('shared_trips').update({shared_notes:notes})
-      .eq('token',token)
-      .then(({data,error})=>{
-        if(error)console.error('shared_notes push error:',error.message);
-        else console.log('✅ Shared notes pushed for',cityId);
-      })
-      .catch(e=>console.error('shared_notes push exception:',e));
+    if(notes&&item&&item.tripName&&notes.tripName===undefined)notes.tripName=item.tripName;
+    jobs.push(
+      supa.from('shared_trips').update({shared_notes:notes}).eq('token',token).select('token')
+        .then(({data,error})=>{
+          if(error){console.error('shared_notes push error:',error.message);syncWarn();}
+          else if(!data||data.length===0){console.warn('shared_notes push blocked (0 rows) — check shared_trips update policy');syncWarn();}
+        }).catch(e=>{console.error('shared_notes push exception:',e);syncWarn();})
+    );
   }
+  return Promise.all(jobs).catch(()=>{});
 }
 function sC(e,city,country,idx){
   e.stopPropagation();
@@ -2384,12 +2490,14 @@ function sc(s,tt){
   let h='<div class="si">';
   h+='<div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="openSaved(\''+s.id+'\',event)">';
   h+='<div style="font-size:22px;flex-shrink:0">'+s.flag+'</div>';
-  h+='<div style="font-family:\'Syne\',sans-serif;font-weight:700;font-size:14px;color:#fff;line-height:1.3;text-decoration:underline;text-underline-offset:2px;text-decoration-color:rgba(255,255,255,.25)">'+s.city+', '+s.country+'</div>';
+  h+='<div style="font-family:\'Syne\',sans-serif;font-weight:700;font-size:14px;color:#fff;line-height:1.3;text-decoration:underline;text-underline-offset:2px;text-decoration-color:rgba(255,255,255,.25)">'+escH(s.tripName||(s.city+', '+s.country))+'</div>';
+  if(s.tripName)h+='<div style="font-size:10.5px;color:rgba(255,255,255,.4);margin-top:2px">'+escH(s.city+', '+s.country)+'</div>';
   h+='</div>';
   // Row 2: action buttons (own row, never overlaps)
   h+='<div style="display:flex;align-items:center;gap:6px">';
   h+='<button onclick="event.stopPropagation();openNotesDirect(\''+s.id+'\')" style="background:'+noteBg+';border:1px solid '+noteBd+';border-radius:7px;padding:5px 10px;cursor:pointer;color:'+noteCol+';font-size:11.5px;font-weight:700;white-space:nowrap">📋 Plan</button>';
   h+='<button onclick="event.stopPropagation();openShareDirect(\''+s.id+'\')" style="background:'+shrBg+';border:1px solid '+shrBd+';border-radius:7px;padding:5px 10px;cursor:pointer;color:'+shrCol+';font-size:11.5px;font-weight:700;white-space:nowrap">🔗 Share</button>';
+  h+='<button onclick="event.stopPropagation();renameTrip(\''+s.id+'\')" style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:7px;padding:5px 10px;cursor:pointer;color:rgba(255,255,255,.6);font-size:11.5px;font-weight:700" title="Rename trip">✏️</button>';
   h+='<button onclick="event.stopPropagation();archiveTrip(\''+s.id+'\')" style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:7px;padding:5px 10px;cursor:pointer;color:rgba(255,255,255,.4);font-size:11.5px;font-weight:700" title="Archive">📦</button>';
   h+='<div style="width:24px;height:24px;border-radius:6px;border:2px solid '+cmpBd+';background:'+cmpBg+';display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;font-weight:700;cursor:pointer;flex-shrink:0" onclick="event.stopPropagation();toggleCmp(\''+s.id+'\',\''+tt+'\')" >'+cmpTick+'</div>';
   h+='</div>';
@@ -2472,18 +2580,18 @@ function rNotes(){
 
   const isST=saved.tt==='st';const n=getNotes(id);
   const done=n.todos.filter(t=>t.done).length;
-  const header=isST?`Trip Notes — ${saved.city}`:`${saved.city} Journal`;
+  const header=isST?`Trip Notes — ${escH(tripLabel(saved))}`:`${escH(tripLabel(saved))} Journal`;
   const sub=isST?`${saved.country} · Trip Planning & Checklist`:`${saved.country} · ${saved.score}/100 · Relocation Planning`;
   const ph=isST?'Add itinerary ideas, hotel details, things to do...':'Add housing links, visa notes, cost estimates...';
   const deptDate=n.departDate||'';
   const tripStart=n.tripStart||'';
   const tripEnd=n.tripEnd||'';
   const rows=n.todos.map(t=>`<div class="todo-row ${t.done?'done-row':''}" data-tid="${t.id}"><div class="todo-chk" onclick="toggleTodo('${id}',${t.id})">${t.done?'✓':''}</div><input class="todo-txt" type="text" value="${t.text.replace(/"/g,'&quot;')}" onchange="updateTodoText('${id}',${t.id},this.value)" ${t.done?'style="text-decoration:line-through;color:#aaa"':''}/><div class="todo-ord"><button onclick="moveTodo('${id}',${t.id},-1)">▲</button><button onclick="moveTodo('${id}',${t.id},1)">▼</button></div><button class="todo-del" onclick="deleteTodo('${id}',${t.id})">✕</button></div>`).join('');
-  return`<div class="ov" onclick="if(event.target.classList.contains('ov'))st({showNotes:false})" style="z-index:350"><div class="md" style="max-width:500px"><div style="padding:20px 22px 0;display:flex;align-items:flex-start;justify-content:space-between"><div><div style="font-family:'Syne',sans-serif;font-size:18px;font-weight:800;color:#111">${isST?'🌴 ':' 📝 '}${header}</div><div style="font-size:12.5px;color:#999;margin-top:3px">${sub}</div></div><button onclick="hideModalDirect()" style="background:#F2EDE5;border:1.5px solid rgba(0,0,0,.1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:15px;color:#666">✕</button></div>
+  return`<div class="ov" onclick="if(event.target.classList.contains('ov'))st({showNotes:false})" style="z-index:350"><div class="md" style="max-width:500px"><div style="padding:20px 22px 0;display:flex;align-items:flex-start;justify-content:space-between"><div><div style="font-family:'Syne',sans-serif;font-size:18px;font-weight:800;color:#111">${isST?'🌴 ':' 📝 '}${header}</div><div style="font-size:12.5px;color:#999;margin-top:3px">${sub} · <span onclick="renameTrip('${id}')" style="color:${P};cursor:pointer;font-weight:600">✏️ Rename</span></div></div><button onclick="hideModalDirect()" style="background:#F2EDE5;border:1.5px solid rgba(0,0,0,.1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:15px;color:#666">✕</button></div>
   <div style="padding:16px 22px 24px">
   <div style="margin-bottom:16px">
               </div>
-        <div style="margin-bottom:18px"><div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#888;margin-bottom:8px">${isST?'Trip Notes':'Your Notes'}</div><textarea id="note-text" style="width:100%;height:80px;padding:12px;background:#F8F4EF;border:1.5px solid rgba(0,0,0,.1);border-radius:10px;font-family:'Inter',sans-serif;font-size:13px;color:#111;resize:vertical;outline:none;line-height:1.6" placeholder="${ph}">${n.text||''}</textarea><button onclick="saveNote('${id}')" style="display:inline-flex;align-items:center;padding:7px 16px;background:${P};color:#fff;border:none;border-radius:8px;font-family:'Syne',sans-serif;font-size:12px;font-weight:700;cursor:pointer;margin-top:8px">Save Notes</button>${n.savedBy?`<div style="font-size:11px;color:#aaa;margin-top:8px">Last saved by <strong>${n.savedBy}</strong> · ${n.savedAt}</div>`:''}</div>
+        <div style="margin-bottom:18px"><div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#888;margin-bottom:8px">${isST?'Trip Notes':'Your Notes'}</div><textarea id="note-text" style="width:100%;height:80px;padding:12px;background:#F8F4EF;border:1.5px solid rgba(0,0,0,.1);border-radius:10px;font-family:'Inter',sans-serif;font-size:13px;color:#111;resize:vertical;outline:none;line-height:1.6" placeholder="${ph}" oninput="noteAutoSave('${id}',this.value)">${escH(n.text||'')}</textarea><button onclick="saveNote('${id}')" style="display:inline-flex;align-items:center;padding:7px 16px;background:${P};color:#fff;border:none;border-radius:8px;font-family:'Syne',sans-serif;font-size:12px;font-weight:700;cursor:pointer;margin-top:8px">Save Notes</button>${n.savedBy?`<div style="font-size:11px;color:#aaa;margin-top:8px">Last saved by <strong>${n.savedBy}</strong> · ${n.savedAt}</div>`:''}</div>
   <!-- Date Section -->
   <div style="margin-bottom:18px">
     ${isST?`<div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#888;margin-bottom:8px">Trip Dates</div>
