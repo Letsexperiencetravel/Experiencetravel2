@@ -337,7 +337,7 @@ function initAuthListener(){
       st({scr:'reset_password',resetReady:true});
       return;
     }
-    if(event==='SIGNED_IN'&&session&&!S.user?.id){
+    if(event==='SIGNED_IN'&&session&&!S.user?.id&&!S._unlocking){
       console.log('Auth state change: SIGNED_IN');
       loadUserFromSupabase(session.user,false,'');
       setTimeout(()=>syncToGHL('signup'),1200);
@@ -1036,10 +1036,16 @@ function doSendOTP(){
   }).catch(err=>{st({reg:{...S.reg,fn,em,_fe:{em:'Connection error — please check your internet.'}}});});
 }
 function rRegOTP(){
-  const d=S.reg,fe=d._fe||{};
+  const d=S.reg||{},fe=d._fe||{};
   const b=S.bdDis?0:BH;
-  return`<div class="pg" style="background:linear-gradient(135deg,#0d0d1a 0%,#1a0828 100%);min-height:100vh;padding-top:${b+30}px"><div style="width:100%;max-width:440px;margin:0 auto;padding:0 24px"><div style="text-align:center;margin-bottom:32px"><div style="font-size:48px;margin-bottom:12px">📧</div><div style="font-family:'Syne',sans-serif;font-weight:800;font-size:24px;color:#fff;margin-bottom:8px">Check your email</div><p style="color:rgba(255,255,255,.55);font-size:14px;line-height:1.5">We sent a 6-digit code to<br><strong style="color:#E535A0">${d.em||''}</strong></p></div><div style="display:flex;gap:10px;justify-content:center;margin-bottom:28px">${[0,1,2,3,4,5].map(i=>`<input id="otp-${i}" type="text" inputmode="numeric" maxlength="1" style="width:46px;height:56px;text-align:center;font-size:24px;font-weight:700;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.15);border-radius:12px;color:#fff;font-family:'Syne',sans-serif;caret-color:#E535A0;outline:none" oninput="otpNext(this,${i})" onkeydown="otpKey(event,${i})" onfocus="this.style.borderColor='rgba(229,53,160,.8)'" onblur="this.style.borderColor='rgba(255,255,255,.15)'">`).join('')}</div>${fe.otp?`<div style="color:#ff6b6b;font-size:13px;text-align:center;margin-bottom:16px">⚠ ${fe.otp}</div>`:''}<button onclick="doVerifyOTP()" style="width:100%;padding:16px;background:#E535A0;color:#fff;border:none;border-radius:14px;font-family:'Syne',sans-serif;font-weight:700;font-size:17px;cursor:pointer;box-shadow:0 4px 20px rgba(229,53,160,.4)">Verify Code →</button><p style="text-align:center;margin-top:16px;font-size:13px;color:rgba(255,255,255,.45)">Wrong email? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="st({scr:'reg_email',reg:{...S.reg,_fe:{}}})">Go back</span></p><p style="text-align:center;margin-top:10px;font-size:13px;color:rgba(255,255,255,.45)">Didn't receive it? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="doSendOTP()">Resend</span></p></div></div>`;
+  const gate=!!d._gate,login=d._mode==='login';
+  const nAns=Object.keys(S.ans||{}).length;
+  const teaser=gate?`<div style="position:relative;margin-bottom:22px"><div style="filter:blur(6px);opacity:.75;pointer-events:none">${[0,1,2].map(i=>`<div style="display:flex;gap:12px;align-items:center;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px;margin-bottom:8px"><div style="width:52px;height:52px;border-radius:10px;background:linear-gradient(135deg,#E535A0,#F5E420);opacity:${1-i*.2}"></div><div style="flex:1"><div style="height:12px;border-radius:6px;background:rgba(255,255,255,.35);width:${60-i*8}%;margin-bottom:8px"></div><div style="height:9px;border-radius:6px;background:rgba(255,255,255,.18);width:${80-i*10}%"></div></div><div style="font-family:'Syne',sans-serif;font-weight:800;color:#F5E420;font-size:18px">??%</div></div>`).join('')}</div><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center"><div style="font-size:30px">🔒</div><div style="font-family:'Syne',sans-serif;font-weight:800;font-size:14px;color:#fff;margin-top:4px">Your matches are ready</div>${nAns?`<div style="font-size:11px;color:rgba(255,255,255,.6);margin-top:2px">Built from your ${nAns} quiz answers</div>`:''}</div></div>`:'';
+  const title=gate?`Almost there${d.fn?', '+d.fn:''}!`:login?'Sign in with a code':'Check your email';
+  const sub=gate?'Enter the 6-digit code we just emailed to unlock your results.':'We sent a 6-digit code to';
+  return`<div class="pg" style="background:linear-gradient(135deg,#0d0d1a 0%,#1a0828 100%);min-height:100vh;padding-top:${b+24}px"><div style="width:100%;max-width:440px;margin:0 auto;padding:0 24px">${teaser}<div style="text-align:center;margin-bottom:26px">${gate?'':'<div style="font-size:48px;margin-bottom:12px">📧</div>'}<div style="font-family:'Syne',sans-serif;font-weight:800;font-size:24px;color:#fff;margin-bottom:8px">${title}</div><p style="color:rgba(255,255,255,.55);font-size:14px;line-height:1.5">${sub}${gate?'':'<br>'} <strong style="color:#E535A0">${d.em||''}</strong></p></div><div style="display:flex;gap:10px;justify-content:center;margin-bottom:24px">${[0,1,2,3,4,5].map(i=>`<input id="otp-${i}" type="text" inputmode="numeric" autocomplete="${i===0?'one-time-code':'off'}" maxlength="1" style="width:46px;height:56px;text-align:center;font-size:24px;font-weight:700;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.15);border-radius:12px;color:#fff;font-family:'Syne',sans-serif;caret-color:#E535A0;outline:none" oninput="otpNext(this,${i})" onkeydown="otpKey(event,${i})" onfocus="this.style.borderColor='rgba(229,53,160,.8)'" onblur="this.style.borderColor='rgba(255,255,255,.15)'">`).join('')}</div>${fe.otp?`<div style="color:${fe.otp==='Verifying...'?'rgba(255,255,255,.6)':'#ff6b6b'};font-size:13px;text-align:center;margin-bottom:16px">${fe.otp==='Verifying...'?'':'⚠ '}${fe.otp}</div>`:''}<button onclick="doVerifyOTP()" style="width:100%;padding:16px;background:#E535A0;color:#fff;border:none;border-radius:14px;font-family:'Syne',sans-serif;font-weight:700;font-size:17px;cursor:pointer;box-shadow:0 4px 20px rgba(229,53,160,.4)">${gate?'Unlock My Results →':'Verify Code →'}</button><p style="text-align:center;margin-top:16px;font-size:13px;color:rgba(255,255,255,.45)">Wrong email? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="S._unlocking=false;st({scr:login?'login':'reg_email',reg:{...S.reg,_gate:false,_fe:{}}})">Go back</span></p><p style="text-align:center;margin-top:10px;font-size:13px;color:rgba(255,255,255,.45)">Didn't receive it? <span style="color:#E535A0;cursor:pointer;font-weight:600" onclick="sendCode(false)">Resend</span></p></div></div>`;
 }
+
 function otpNext(el,idx){
   const v=el.value.replace(/\D/g,'');
   el.value=v.slice(-1);
@@ -1049,20 +1055,57 @@ function otpNext(el,idx){
 function otpKey(e,idx){
   if(e.key==='Backspace'&&!e.target.value&&idx>0){const prev=document.getElementById('otp-'+(idx-1));if(prev){prev.focus();prev.value='';}}
 }
+function sendCode(announce){
+  const em=S.reg?.em;
+  if(!em)return;
+  supa.auth.signInWithOtp({email:em,options:{shouldCreateUser:S.reg._mode!=='login'}}).then(({error})=>{
+    if(error){st({reg:{...S.reg,_fe:{otp:error.message}}});return;}
+    if(announce)toast('New code sent ✓');
+  }).catch(()=>{st({reg:{...S.reg,_fe:{otp:'Connection error — please check your internet.'}}});});
+}
+function startUnlock(){
+  S._unlocking=true;
+  st({scr:'reg_finish',reg:{...S.reg,_gate:true,_mode:'signup',_fe:{}}});
+}
+function startLoginCode(){
+  const em=document.getElementById('le')?.value.trim();
+  if(!em||!/\S+@\S+\.\S+/.test(em)){toast('Enter your email first');return;}
+  S._unlocking=false;
+  st({scr:'reg_otp',reg:{em,fn:'',_mode:'login',_gate:false,_fe:{}}});
+  sendCode(false);
+}
 function doVerifyOTP(){
   const token=[0,1,2,3,4,5].map(i=>document.getElementById('otp-'+i)?.value||'').join('');
   if(token.length<6){st({reg:{...S.reg,_fe:{otp:'Enter all 6 digits'}}});return;}
-  st({reg:{...S.reg,_fe:{otp:'Verifying...'}},err:null});
-  supa.auth.verifyOtp({email:S.reg.em,token,type:'email'}).then(({data,error})=>{
-    if(error){st({reg:{...S.reg,_fe:{otp:error.message}}});return;}
-    S.user={id:data.user?.id,firstName:S.reg.fn,lastName:'',email:S.reg.em};
-    // User came from finish-flow (has password stored) — complete profile then show results
-    if(S.reg.p1){S.needsProfile=true;doFinishProfile();return;}
-    // Legacy path: came from old sign-in OTP
-    S.needsProfile=true;
-    st({scr:'quiz_intro',ans:{},qi:0,err:null,lc:1});
-  });
+  const reg=S.reg,mode=reg._mode,fn=reg.fn||'',em=reg.em;
+  st({reg:{...reg,_fe:{otp:'Verifying...'}},err:null});
+  supa.auth.verifyOtp({email:em,token,type:'email'}).then(({data,error})=>{
+    if(error){st({reg:{...reg,_fe:{otp:error.message}}});return;}
+    const u=data.user;
+    if(mode==='login'){S._unlocking=false;loadUserFromSupabase(u,false,'');return;}
+    // Unlock flow: create/refresh account, keep quiz answers, then run the search
+    S.user={id:u.id,firstName:fn,lastName:'',email:em,name:fn||em.split('@')[0]};
+    const p1=reg.p1||'',ph=reg.ph||'',co=reg.co||'',cy=reg.cy||'';
+    S.user={...S.user,phone:ph,country:co,city:cy};
+    const upd={data:{first_name:fn}};if(p1)upd.password=p1;
+    supa.auth.updateUser(upd).catch(()=>{});
+    supa.from('profiles').select('*').eq('id',u.id).maybeSingle().then(({data:p})=>{
+      if(p){
+        supa.from('profiles').update({phone:ph||p.phone||'',country:co||p.country||'',city:cy||p.city||''}).eq('id',u.id).then(()=>{}).catch(()=>{});
+        S.isPro=p.is_pro||false;S.freeCnt=p.free_cnt||0;S.proCnt=p.pro_cnt||0;S.topupCount=p.topup_count||0;
+        if(p.last_free_search)S.lastFreeSearch=new Date(p.last_free_search).getTime();
+        if(p.first_name)S.user.firstName=p.first_name;
+        return;
+      }
+      return supa.from('profiles').insert({id:u.id,email:em,first_name:fn,last_name:'',phone:ph,country:co,city:cy,is_pro:false,free_cnt:0,pro_cnt:0});
+    }).catch(()=>{}).then(()=>{
+      S._unlocking=false;S.needsProfile=false;
+      syncToGHL('signup');
+      doSearch();
+    });
+  }).catch(()=>{st({reg:{...reg,_fe:{otp:'Connection error — please check your internet.'}}});});
 }
+
 function rRegProfile(){
   const d=S.reg,fe=d._fe||{};
   const b=S.bdDis?0:BH;
@@ -1097,7 +1140,14 @@ function doStartQuiz(){
   if(!em)fe.em='Required';
   else if(!/\S+@\S+\.\S+/.test(em))fe.em='Invalid email';
   if(Object.keys(fe).length){st({reg:{...S.reg,fn,em,_fe:fe}});return;}
+  S._unlocking=false;
+  syncLead(fn,em);
   st({reg:{fn,em,_fe:{}},ans:{},qi:0,err:null,lc:1,scr:'quiz_intro'});
+}
+function syncLead(fn,em){
+  try{localStorage.setItem('et_lead',JSON.stringify({fn,em,ts:Date.now()}));}catch(e){}
+  fetch('/api/ghl-sync',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'signup',email:em,firstName:fn,lastName:'',phone:'',tripType:S.tt||'',source:'quiz_start',stage:'lead'})}).catch(()=>{});
 }
 function rRegFinish(){
   const d=S.reg||{},fe=d._fe||{};
@@ -1148,7 +1198,7 @@ function doSendOTPFinish(){
   st({reg:{...S.reg,p1,ph,co,cy,_fe:{gen:'Sending verification code...'}},err:null});
   supa.auth.signInWithOtp({email:S.reg.em,options:{shouldCreateUser:true}}).then(({error})=>{
     if(error){st({reg:{...S.reg,p1,ph,co,cy,_fe:{gen:error.message}}});return;}
-    st({scr:'reg_otp',reg:{...S.reg,p1,ph,co,cy,_fe:{}}});
+    st({scr:'reg_otp',reg:{...S.reg,p1,ph,co,cy,_gate:true,_mode:'signup',_fe:{}}});
   }).catch(err=>{st({reg:{...S.reg,p1,ph,co,cy,_fe:{gen:'Connection error — please check your internet.'}}});});
 }
 function rLogin(){
@@ -1175,12 +1225,15 @@ function rLogin(){
       <div class="fgrp"><label style="color:#fff;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase">Password</label><input class="inp" id="lp" type="password" placeholder="••••••••" style="background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:#fff;caret-color:${Y}"/></div>
       ${bY('Sign In →','doLogin()')}
       <div class="divl" style="color:rgba(255,255,255,.25)"><span style="flex:1;height:1px;background:rgba(255,255,255,.1);display:block"></span><span style="padding:0 10px;white-space:nowrap;flex-shrink:0">or</span><span style="flex:1;height:1px;background:rgba(255,255,255,.1);display:block"></span></div>
-      ${bP('Create an Account',"st({scr:'reg',err:null,reg:{}})")}
+      ${bP('Create an Account',"st({scr:'reg_email',err:null,reg:{}})")}
       <p style="text-align:center;margin-top:16px"><span onclick="st({scr:'forgot',fpSent:false})" style="cursor:pointer;font-size:13px;font-weight:600;color:${P}">Forgot Password?</span></p>
+      <p style="text-align:center;margin-top:8px"><span onclick="startLoginCode()" style="cursor:pointer;font-size:13px;font-weight:600;color:rgba(255,255,255,.55)">Email me a sign-in code instead</span></p>
       <div style="text-align:center;padding:14px 0 0"><button onclick="st({scr:'privacy',prevScr:'login'})" style="background:none;border:none;color:rgba(255,255,255,.2);font-size:11px;cursor:pointer;text-decoration:underline">Privacy Policy</button></div>
     </div>
   </div></div>`}
+
 function doLogin(){
+  S._unlocking=false;
   const e=document.getElementById('le')?.value.trim();
   const p=document.getElementById('lp')?.value;
   if(!e||!p){toast('Enter your email and password');return;}
@@ -1198,9 +1251,9 @@ function loadUserFromSupabase(u, wasUpgraded, sessionId){
   S.err=null;S.scr='dash';
   S.user={
     id:u.id,email:u.email,
-    firstName:u.user_metadata?.first_name||'',
-    lastName:u.user_metadata?.last_name||'',
-    name:u.user_metadata?.first_name||u.email.split('@')[0]
+    firstName:u.user_metadata?.first_name||u.user_metadata?.given_name||(u.user_metadata?.full_name||u.user_metadata?.name||'').split(' ')[0]||'',
+    lastName:u.user_metadata?.last_name||u.user_metadata?.family_name||(u.user_metadata?.full_name||u.user_metadata?.name||'').split(' ').slice(1).join(' ')||'',
+    name:u.user_metadata?.first_name||u.user_metadata?.given_name||(u.user_metadata?.full_name||u.user_metadata?.name||'').split(' ')[0]||(u.email||'traveler').split('@')[0]
   };
 
   // Load profile + quiz answers + all user data from Supabase
@@ -1225,6 +1278,8 @@ function loadUserFromSupabase(u, wasUpgraded, sessionId){
       if(p.quiz_answers&&Object.keys(p.quiz_answers).length>0)S.ans=p.quiz_answers;
       if(p.rqa_answers&&Object.keys(p.rqa_answers).length>0)S.rqA=p.rqa_answers;
       if(p.notes_data&&Object.keys(p.notes_data).length>0)S.notes=p.notes_data;
+    }else{
+      supa.from('profiles').upsert({id:u.id,email:u.email||'',first_name:S.user.firstName||'',last_name:S.user.lastName||'',is_pro:false,free_cnt:0,pro_cnt:0},{onConflict:'id'}).then(()=>{}).catch(()=>{});
     }
 
     // Load saved destinations
@@ -1734,7 +1789,7 @@ function doSearch(){
   saveQuizProgress();
   // If guest user has completed quiz, send them to finish registration
   if(!S.user&&S.reg?.em&&Object.keys(S.ans||{}).length>0){
-    st({scr:'reg_finish'});return;
+    startUnlock();return;
   }
   // Check result cache (1 hour TTL)
   const cacheKey=(S.tt||'')+'|'+JSON.stringify(S.ans)+'|'+JSON.stringify(S.fA||{});
