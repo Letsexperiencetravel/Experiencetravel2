@@ -5,10 +5,14 @@
 //   SUPABASE_SERVICE_ROLE_KEY   Supabase -> Project Settings -> API -> service_role (keep secret!)
 //   RESEND_API_KEY              from resend.com
 
+let webpush = null;
+try { webpush = require('web-push'); } catch (e) { console.warn('web-push not installed'); }
+
 const SITE = 'https://letsexperiencetravel.com';
 const FROM = 'Experience Travel <noreply@letsexperiencetravel.com>';
 const cooldown = new Map(); // best-effort spam guard: token|email -> last sent (ms)
 const COOLDOWN_MS = 10 * 1000;
+const seenBatch = new Map(); // token|batch|email -> true (stops double-sends of the same batch)
 
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -29,7 +33,7 @@ function describe(e) {
 }
 
 module.exports = async (req, res) => {
-  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY } = process.env;
+  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
   // Open https://letsexperiencetravel.com/api/notify-trip in a browser to check setup (shows no secrets).
   if (req.method === 'GET') {
     return res.status(200).json({
@@ -37,6 +41,10 @@ module.exports = async (req, res) => {
       SUPABASE_URL: !!SUPABASE_URL,
       SUPABASE_SERVICE_ROLE_KEY: !!SUPABASE_SERVICE_ROLE_KEY,
       RESEND_API_KEY: !!RESEND_API_KEY,
+      VAPID_PUBLIC_KEY: !!VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY: !!VAPID_PRIVATE_KEY,
+      webPushInstalled: !!webpush,
+      vapidPublicKey: VAPID_PUBLIC_KEY || null,
     });
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -45,7 +53,7 @@ module.exports = async (req, res) => {
   }
   try {
     const jwt = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    const { token, edits, by, tripName, city } = req.body || {};
+    const { token, edits, by, tripName, city, summary, batch } = req.body || {};
     if (!jwt || !token || !Array.isArray(edits) || edits.length === 0) {
       return res.status(400).json({ error: 'Bad request' });
     }
@@ -84,8 +92,12 @@ module.exports = async (req, res) => {
     const now = Date.now();
     const targets = [...recipients].slice(0, 20).filter((e) => {
       const k = token + '|' + e;
+      const bk = token + '|' + String(batch || '') + '|' + e;
+      if (batch && seenBatch.has(bk)) return false; // same batch already handled
       if (now - (cooldown.get(k) || 0) < COOLDOWN_MS) return false;
       cooldown.set(k, now);
+      if (batch) seenBatch.set(bk, true);
+      if (seenBatch.size > 500) seenBatch.clear();
       return true;
     });
     console.log('notify-trip: caller', me, 'recipients', [...recipients].length, 'targets', targets.length);
@@ -106,13 +118,40 @@ module.exports = async (req, res) => {
     for (const to of targets) {
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },
+        headers: Object.assign({ Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },
+          batch ? { 'Idempotency-Key': ('trip-' + token + '-' + batch + '-' + to).slice(0, 250) } : {}),
         body: JSON.stringify({ from: FROM, to: [to], subject: who + ' updated ' + label, html }),
       });
       if (r.ok) sent++; else console.error('Resend error', r.status, await r.text());
     }
     console.log('notify-trip: sent', sent, 'of', targets.length);
-    return res.status(200).json({ ok: true, sent, attempted: targets.length });
+
+    // 5. Push notification to every device those people turned notifications on for
+    let pushed = 0;
+    if (webpush && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
+      try {
+        webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:noreply@letsexperiencetravel.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+        const list = targets.map((e) => '"' + e.replace(/"/g, '') + '"').join(',');
+        const sRes = await fetch(SUPABASE_URL + '/rest/v1/push_subscriptions?email=in.(' + encodeURIComponent(list) + ')&select=endpoint,p256dh,auth', { headers: sb });
+        const subs = sRes.ok ? await sRes.json() : [];
+        const text = (String(by || 'Someone').slice(0, 40) + ' ' + String(summary || 'updated the plan')).slice(0, 140);
+        const payload = JSON.stringify({
+          title: String(tripName || city || trip.city || 'Your trip').slice(0, 60),
+          body: text, url: SITE, tag: 'trip-' + String(token).slice(0, 12),
+        });
+        await Promise.all(subs.map(async (sub) => {
+          try {
+            await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: 86400 });
+            pushed++;
+          } catch (err) {
+            if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+              await fetch(SUPABASE_URL + '/rest/v1/push_subscriptions?endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE', headers: sb });
+            } else console.error('push error', err && err.statusCode, err && err.body);
+          }
+        }));
+      } catch (err) { console.error('push failed', err); }
+    }
+    return res.status(200).json({ ok: true, sent, attempted: targets.length, pushed });
   } catch (err) {
     console.error('notify-trip error:', err);
     return res.status(500).json({ error: 'Something went wrong' });
