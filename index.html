@@ -358,6 +358,7 @@ function queueNotify(id,type,detail){
   const q=_nq[id]||(_nq[id]={token:sd.token,edits:[]});
   if(type==='note'||type==='dates')q.edits=q.edits.filter(e=>e.type!==type);
   q.edits.push({type,detail:String(detail||'').slice(0,80),ts:Date.now()});
+  clearTimeout(_nqT[id]);delete _nqT[id];
 }
 // Sign-in token for our own API calls (the server checks it)
 async function apiHeaders(){
@@ -385,7 +386,19 @@ function sumEdits(edits){
   return p.length?p.join(', '):'updated the plan';
 }
 // Called when the notes close (or the app is left): one banner + one email for everything done in that session.
+let _nqT={};
+// Closing the notes starts a 15 second timer. If you reopen or keep editing, the timer restarts and everything
+// you did is merged into ONE email + ONE push for the other people.
 function finishNotes(id){
+  flushNoteSave();
+  const q=_nq[id];
+  if(!q||!q.edits.length)return;
+  clearTimeout(_nqT[id]);
+  _nqT[id]=setTimeout(()=>sendSession(id,false),15000);
+}
+function sendSession(id,force){
+  clearTimeout(_nqT[id]);delete _nqT[id];
+  if(!force&&S.notesId===id){_nqT[id]=setTimeout(()=>sendSession(id,false),15000);return;}
   flushNoteSave();
   const q=_nq[id];
   if(!q||!q.edits.length)return;
@@ -408,7 +421,7 @@ function sendNotifyEmail(id,q,batch){
     }).then(r=>r.json().then(j=>console.log('notify-trip',r.status,j))).catch(e=>console.warn('notify-trip failed',e));
   }catch(e){}
 }
-function flushNotify(){Object.keys(_nq).forEach(finishNotes);}
+function flushNotify(){Object.keys(_nq).forEach(id=>sendSession(id,true));}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNotify();});
 window.addEventListener('pagehide',flushNotify);
 // Fallback for when realtime isn't delivering: check shared trips every 15s while the app is visible,
@@ -565,7 +578,7 @@ function getNotes(id){
     const img=P[city]||CP[country]||'';
   return`<div style="height:150px;position:relative;overflow:hidden;background:${d.grad}">${img?`<img src="${img}" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy" onerror="this.style.display='none'"/>`:''}<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05),rgba(0,0,0,.55))"></div><div style="position:absolute;top:10px;left:12px;font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))">${noFlag?'':flag}</div>${showCity?`<div style="position:absolute;bottom:10px;left:12px;font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)">${city}</div>`:'' }</div>`
 }
-window.APP_BUILD='polish-2026-12-10-h';console.log('Experience Travel build',window.APP_BUILD);
+window.APP_BUILD='notify-2026-12-10-i';console.log('Experience Travel build',window.APP_BUILD);
 // Register service worker for PWA
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
@@ -807,7 +820,7 @@ function refreshSharedNotes(cityId,done){
     }).catch(()=>{if(done)done(false);});
 }
 function openNotesDirect(id){
-  S.notesId=id;
+  S.notesId=id;clearTimeout(_nqT[id]);delete _nqT[id];
   const h=rNotes();
   if(!h){hideModalDirect();return;}
   showModalDirect(h);
@@ -1838,6 +1851,8 @@ function unsubscribeAll(){
 }
 
 function showSharedNotification(cityName, message){
+  // With push on, the phone already shows one notification, so skip the second in-app banner
+  if(window._pushOn&&typeof Notification!=='undefined'&&Notification.permission==='granted')return;
   // In-app toast with trip name (text is escaped: collaborators control it)
   const el=document.createElement('div');
   el.style.cssText='position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1a1a2e;border:1px solid #E535A0;color:#fff;padding:12px 20px;border-radius:12px;font-size:13px;font-weight:600;z-index:9999;max-width:300px;text-align:center;box-shadow:0 4px 20px rgba(229,53,160,.3)';
