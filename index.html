@@ -478,8 +478,20 @@ window.turnOnPush=async function(){
   else toast("Couldn't turn on notifications — try again in a moment");
   if(S.notesId){const h=rNotes();if(h)showModalDirect(h);}
 };
+window.testPush=async function(){
+  if(!S._jwt){toast('Please sign in again first');return;}
+  toast('Sending a test…');
+  try{
+    const r=await fetch('/api/notify-trip',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S._jwt},body:JSON.stringify({test:true})});
+    const j=await r.json();
+    console.log('push test',j);
+    if(j.ok)toast('✓ Sent! A notification should appear in a few seconds. Lock your phone to see it.');
+    else if(j.step==='subscription')toast('This device is not registered. Tap Turn on first.');
+    else{const d=(j.results&&j.results[0])||{};toast('Failed ('+(j.step||'?')+'): '+(j.error||(d.status+' '+(d.error||''))).slice(0,140));}
+  }catch(e){toast('Test failed: '+e.message);}
+};
 function pushRow(){
-  if(window._pushOn||(pushSupported()&&Notification.permission==='granted'&&window._pushChecked))return'';
+  if(window._pushOn)return'<div style="margin-bottom:14px;padding:8px 12px;background:#EAF8EF;border-radius:10px;font-size:12px;color:#1c6b3a;display:flex;align-items:center;justify-content:space-between;gap:10px"><span>🔔 Notifications are on for this device</span><button onclick="testPush()" style="background:#fff;border:1px solid #1c6b3a;color:#1c6b3a;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer">Send test</button></div>';
   const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
   if(!pushSupported()){
     return ios?'<div style="margin-bottom:14px;padding:10px 12px;background:#FFF7E6;border:1px solid #F5D78E;border-radius:10px;font-size:12px;color:#7a5a00">🔔 To get notifications on iPhone, tap Share → <b>Add to Home Screen</b>, then open the app from your Home Screen.</div>':'';
@@ -507,7 +519,7 @@ function getNotes(id){
     const img=P[city]||CP[country]||'';
   return`<div style="height:150px;position:relative;overflow:hidden;background:${d.grad}">${img?`<img src="${img}" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy" onerror="this.style.display='none'"/>`:''}><div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05),rgba(0,0,0,.55))"></div><div style="position:absolute;top:10px;left:12px;font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))">${flag}</div>${showCity?`<div style="position:absolute;bottom:10px;left:12px;font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)">${city}</div>`:'' }</div>`
 }
-window.APP_BUILD='push-2026-12-09-b';console.log('Experience Travel build',window.APP_BUILD);
+window.APP_BUILD='push-2026-12-10-c';console.log('Experience Travel build',window.APP_BUILD);
 // Register service worker for PWA
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
