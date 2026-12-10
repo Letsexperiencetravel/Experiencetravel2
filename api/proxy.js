@@ -8,7 +8,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const ORIGIN = 'https://letsexperiencetravel.com';
 const KINDS = {
   search:    { model: process.env.SEARCH_MODEL || 'claude-sonnet-5-5',  max_tokens: 6000, maxChars: 30000, perHour: 6,  web: true },
-  itinerary: { model: process.env.ITINERARY_MODEL || 'claude-haiku-5-5', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
+  itinerary: { model: process.env.ITINERARY_MODEL || 'claude-haiku-5-5', max_tokens: 1800, maxChars: 3000,  perHour: 40, web: false },
 };
 const hits = new Map(); // userId|kind -> [timestamps] (best effort per server instance)
 function tooMany(key, max) {
