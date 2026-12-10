@@ -38,7 +38,7 @@ module.exports = async (req, res) => {
   if (req.method === 'GET') {
     return res.status(200).json({
       deployed: true,
-      build: 'push-2026-12-09-b',
+      build: 'push-2026-12-10-c',
       SUPABASE_URL: !!SUPABASE_URL,
       SUPABASE_SERVICE_ROLE_KEY: !!SUPABASE_SERVICE_ROLE_KEY,
       RESEND_API_KEY: !!RESEND_API_KEY,
@@ -54,7 +54,37 @@ module.exports = async (req, res) => {
   }
   try {
     const jwt = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    const { token, edits, by, tripName, city, summary, batch } = req.body || {};
+    const { token, edits, by, tripName, city, summary, batch, test } = req.body || {};
+
+    // Test mode: send a push to the caller's own devices and report exactly what happened.
+    if (test) {
+      if (!jwt) return res.status(401).json({ error: 'Not signed in' });
+      if (!webpush) return res.status(200).json({ ok: false, step: 'server', error: 'web-push package is not installed (check package.json and redeploy)' });
+      if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) return res.status(200).json({ ok: false, step: 'server', error: 'VAPID keys missing in Vercel' });
+      const tu = await fetch(SUPABASE_URL + '/auth/v1/user', { headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + jwt } });
+      if (!tu.ok) return res.status(401).json({ error: 'Not signed in' });
+      const tuser = await tu.json();
+      const temail = String(tuser.email || '').toLowerCase();
+      const tsb = { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_ROLE_KEY };
+      try { webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:noreply@letsexperiencetravel.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY); }
+      catch (e) { return res.status(200).json({ ok: false, step: 'server', error: 'VAPID settings invalid: ' + e.message }); }
+      const tr = await fetch(SUPABASE_URL + '/rest/v1/push_subscriptions?email=eq.' + encodeURIComponent(temail) + '&select=endpoint,p256dh,auth', { headers: tsb });
+      const tsubs = tr.ok ? await tr.json() : [];
+      if (!tsubs.length) return res.status(200).json({ ok: false, step: 'subscription', error: 'No device is registered for ' + temail });
+      const results = [];
+      for (const sub of tsubs) {
+        try {
+          const r = await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+            JSON.stringify({ title: 'Experience Travel', body: 'Test notification — it works! 🎉', url: SITE, tag: 'test' }), { TTL: 600 });
+          results.push({ host: new URL(sub.endpoint).host, status: r.statusCode });
+        } catch (err) {
+          results.push({ host: new URL(sub.endpoint).host, status: err.statusCode || 0, error: String(err.body || err.message || err).slice(0, 200) });
+        }
+      }
+      const okAll = results.some((r) => r.status >= 200 && r.status < 300);
+      return res.status(200).json({ ok: okAll, step: okAll ? 'sent' : 'push-service', results });
+    }
+
     if (!jwt || !token || !Array.isArray(edits) || edits.length === 0) {
       return res.status(400).json({ error: 'Bad request' });
     }
@@ -129,6 +159,7 @@ module.exports = async (req, res) => {
 
     // 5. Push notification to every device those people turned notifications on for
     let pushed = 0;
+    const pushErrors = [];
     if (webpush && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
       try {
         webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:noreply@letsexperiencetravel.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
@@ -147,12 +178,12 @@ module.exports = async (req, res) => {
           } catch (err) {
             if (err && (err.statusCode === 404 || err.statusCode === 410)) {
               await fetch(SUPABASE_URL + '/rest/v1/push_subscriptions?endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE', headers: sb });
-            } else console.error('push error', err && err.statusCode, err && err.body);
+            } else { console.error('push error', err && err.statusCode, err && err.body); pushErrors.push({ status: err && err.statusCode, error: String((err && err.body) || (err && err.message) || '').slice(0, 160) }); }
           }
         }));
       } catch (err) { console.error('push failed', err); }
     }
-    return res.status(200).json({ ok: true, sent, attempted: targets.length, pushed });
+    return res.status(200).json({ ok: true, sent, attempted: targets.length, pushed, pushErrors });
   } catch (err) {
     console.error('notify-trip error:', err);
     return res.status(500).json({ error: 'Something went wrong' });
