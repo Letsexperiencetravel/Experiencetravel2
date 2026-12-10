@@ -359,6 +359,17 @@ function queueNotify(id,type,detail){
   if(type==='note'||type==='dates')q.edits=q.edits.filter(e=>e.type!==type);
   q.edits.push({type,detail:String(detail||'').slice(0,80),ts:Date.now()});
 }
+// Sign-in token for our own API calls (the server checks it)
+async function apiHeaders(){
+  let jwt=S._jwt;
+  if(!jwt){try{const {data}=await supa.auth.getSession();jwt=data&&data.session&&data.session.access_token;if(jwt)S._jwt=jwt;}catch(e){}}
+  const h={'Content-Type':'application/json'};
+  if(jwt)h.Authorization='Bearer '+jwt;
+  return h;
+}
+function proxyFetch(kind,content){
+  return apiHeaders().then(h=>fetch('/api/proxy',{method:'POST',headers:h,body:JSON.stringify({kind:kind,messages:[{role:'user',content:content}]})}));
+}
 function sumEdits(edits){
   const c={};edits.forEach(e=>{c[e.type]=(c[e.type]||0)+1;});
   const pl=(n,w)=>n+' '+w+(n>1?'s':'');
@@ -554,7 +565,7 @@ function getNotes(id){
     const img=P[city]||CP[country]||'';
   return`<div style="height:150px;position:relative;overflow:hidden;background:${d.grad}">${img?`<img src="${img}" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy" onerror="this.style.display='none'"/>`:''}><div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05),rgba(0,0,0,.55))"></div><div style="position:absolute;top:10px;left:12px;font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))">${flag}</div>${showCity?`<div style="position:absolute;bottom:10px;left:12px;font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)">${city}</div>`:'' }</div>`
 }
-window.APP_BUILD='push-2026-12-10-g';console.log('Experience Travel build',window.APP_BUILD);
+window.APP_BUILD='secure-2026-12-10-h';console.log('Experience Travel build',window.APP_BUILD);
 // Register service worker for PWA
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
@@ -1029,29 +1040,15 @@ window.shareViaMethod=function(id,method){const saved=S.saved.find(x=>x.id===id)
 
 
 function sendShareEmail(toEmail,city,flag,token,note,perm){
-  const shareUrl='https://letsexperiencetravel.com/share/'+token;
-  const fromName=S.user?.firstName||S.user?.name||'Someone';
-  const body={
-    to:toEmail,
-    subject:fromName+' shared '+flag+' '+city+' with you on Experience Travel',
-    html:'<div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px">'
-      +'<h2 style="color:#E535A0">'+flag+' '+fromName+' shared '+city+' with you!</h2>'
-      +(note?'<p style="background:#f5f5f5;padding:12px;border-radius:8px;font-style:italic">"'+note+'"</p>':'')
-      +'<p>You have been given <strong>'+(perm==='edit'?'edit access':'view access')+'</strong> to this trip plan.</p>'
-      +'<a href="'+shareUrl+'" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#E535A0,#F5E420);color:#111;border-radius:8px;text-decoration:none;font-weight:bold;margin:16px 0">View '+city+' Plan →</a>'
-      +'<p style="color:#888;font-size:12px">Sign up or log in at the link above to see the full plan, notes, and itinerary.</p>'
-      +'<hr style="border:none;border-top:1px solid #eee;margin:20px 0">'
-      +'<p style="color:#aaa;font-size:11px">Experience Travel · letsexperiencetravel.com</p>'
-      +'</div>'
-  };
-  fetch('/api/send-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  // The server builds the email itself; we only say who, which trip and the note.
+  apiHeaders().then(h=>fetch('/api/send-email',{method:'POST',headers:h,body:JSON.stringify({type:'invite',to:toEmail,city:city,flag:flag,token:token,note:note||'',perm:perm})}))
     .then(r=>r.json())
     .then(d=>{if(d.error)console.warn('Email error:',d.error);else console.log('Email sent to',toEmail);})
     .catch(e=>console.warn('Email send failed:',e));
 }
-function sendRemovalEmail(toEmail,city,flag,fromName){
-  const body={to:toEmail,subject:'Your access to '+flag+' '+city+' has been removed',html:'<div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px"><h2 style="color:#E535A0">'+flag+' Access Removed</h2><p><strong>'+fromName+'</strong> has removed your access to the <strong>'+city+'</strong> trip plan.</p><p style="color:#888;font-size:13px">This destination has been removed from your saved destinations.</p><hr style="border:none;border-top:1px solid #eee;margin:20px 0"><p style="color:#aaa;font-size:11px">Experience Travel · letsexperiencetravel.com</p></div>'};
-  fetch('/api/send-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).then(d=>{if(d.error)console.warn('Removal email error:',d.error);}).catch(()=>{});
+function sendRemovalEmail(toEmail,city,flag,token){
+  apiHeaders().then(h=>fetch('/api/send-email',{method:'POST',headers:h,body:JSON.stringify({type:'removal',to:toEmail,city:city,flag:flag,token:token})}))
+    .then(r=>r.json()).then(d=>{if(d.error)console.warn('Removal email error:',d.error);}).catch(()=>{});
 }
 window.addSharePerson=function(id){
   const inp=document.getElementById('sh-email');
@@ -1131,7 +1128,7 @@ window.removeSharePerson=function(idOrEl,email){
       fetch('/api/remove-shared-dest',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({recipientEmail:em,cityId:id+'__'+String(sd.token||'').slice(0,8),requestingUserId:S.user.id})})
         .then(r=>r.json()).then(d=>console.log('remove-shared-dest:',d)).catch(()=>{});
-      if(saved){sendRemovalEmail(em,saved.city,saved.flag||'',S.user?.firstName||S.user?.name||'Someone');}
+      if(saved){sendRemovalEmail(em,saved.city,saved.flag||'',sd.token);}
     }
     toast('Access removed — '+em+' notified by email');
   }
@@ -2161,7 +2158,7 @@ function doSearch(){
     }
     S.lastFreeSearch=now;
     st({scr:'loading',freeCnt:S.freeCnt+1});
-    if(S.user?.id)supa.from('profiles').update({free_cnt:S.freeCnt+1,last_free_search:new Date(now).toISOString()}).eq('id',S.user.id).then(()=>{}).catch(()=>{});
+    // the server records the free search (see /api/proxy)
   }else{
     st({scr:'loading'});
   }
@@ -2243,16 +2240,12 @@ function doSearch(){
     +'Return ONLY valid JSON:\n'
     +'{"results":[{"city":"City","country":"Country","flag":"\ud83c\uddf5\ud83c\uddf9","score":92,"scoreLabel":"Exceptional Match","highlights":["Reason 1","Reason 2","Reason 3","Reason 4"],"costOfLiving":{"monthly":"$1,800-$2,400/mo","rent":"$700-$1,000/mo 1BR","food":"$300-$450/mo"},"visaInfo":{"difficulty":"Easy","summary":"90-day visa-free for most passports","duration":"90 days visa-free"},"safety":{"rating":"High","note":"Safe for solo travellers"},"neighbourhoods":["Neighbourhood 1 — reason","Neighbourhood 2 — reason"],"bestTimeToVisit":"Nov-Apr"}]}';
 
-  fetch('/api/proxy',{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({
-      model:'claude-sonnet-4-20250514',
-      max_tokens:4000,
-      tools:[{type:'web_search_20250305',name:'web_search'}],
-      messages:[{role:'user',content:prompt}]
-    })
-  }).then(r=>r.json()).then(data=>{
+  proxyFetch('search',prompt).then(r=>r.json()).then(data=>{
+    if(data&&typeof data.error==='string'){
+      if(data.error==='free_limit'){st({scr:'dash',showPW:true,pwMsg:'Your free search resets in '+(data.hoursLeft||24)+' hour'+((data.hoursLeft||24)===1?'':'s')+'. Upgrade to Pro for unlimited searches.'});return;}
+      if(data.error==='auth'){st({scr:'login',err:'Please sign in again to continue.'});return;}
+      st({scr:'search_error',searchErr:data.error==='rate'?'You have searched a lot in a short time. Please wait a few minutes and try again.':'Something went wrong on our side. Please try again.'});return;
+    }
     const txt=data.content
       ?data.content.filter(function(b){return b.type==='text';}).map(function(b){return b.text;}).join('')
       :'';
@@ -2529,7 +2522,7 @@ if(S.dTab==='itinerary'){const it=d.itin;if(!it){
   }
   if(!S.aiItineraries[ck+'_l']){
     S.aiItineraries[ck+'_l']=true;
-    fetch('/api/proxy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-haiku-4-5-20251001',max_tokens:800,messages:[{role:'user',content:`Create a 3-day itinerary for ${r.city}, ${r.country}. Return ONLY valid JSON: {"days":[{"day":1,"title":"Day title","m":"Morning activity.","a":"Afternoon activity.","e":"Evening activity.","tip":"Local insider tip."},{"day":2,"title":"Day title","m":"Morning activity.","a":"Afternoon activity.","e":"Evening activity.","tip":"Local insider tip."},{"day":3,"title":"Day title","m":"Morning activity.","a":"Afternoon activity.","e":"Evening activity.","tip":"Local insider tip."}]}`}]})}).then(res=>res.json()).then(data=>{
+    proxyFetch('itinerary',`Create a 3-day itinerary for ${r.city}, ${r.country}. Return ONLY valid JSON: {"days":[{"day":1,"title":"Day title","m":"Morning activity.","a":"Afternoon activity.","e":"Evening activity.","tip":"Local insider tip."},{"day":2,"title":"Day title","m":"Morning activity.","a":"Afternoon activity.","e":"Evening activity.","tip":"Local insider tip."},{"day":3,"title":"Day title","m":"Morning activity.","a":"Afternoon activity.","e":"Evening activity.","tip":"Local insider tip."}]}`).then(res=>res.json()).then(data=>{
       const txt=(data.content&&data.content[0]&&data.content[0].text)||'';
       const s=txt.indexOf('{'),e=txt.lastIndexOf('}')+1;
       if(s>=0&&e>0){try{S.aiItineraries[ck]=JSON.parse(txt.slice(s,e));}catch(err){}}
