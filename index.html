@@ -565,7 +565,7 @@ function getNotes(id){
     const img=P[city]||CP[country]||'';
   return`<div style="height:150px;position:relative;overflow:hidden;background:${d.grad}">${img?`<img src="${img}" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy" onerror="this.style.display='none'"/>`:''}<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05),rgba(0,0,0,.55))"></div><div style="position:absolute;top:10px;left:12px;font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))">${noFlag?'':flag}</div>${showCity?`<div style="position:absolute;bottom:10px;left:12px;font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)">${city}</div>`:'' }</div>`
 }
-window.APP_BUILD='polish-2026-12-10-d';console.log('Experience Travel build',window.APP_BUILD);
+window.APP_BUILD='polish-2026-12-10-e';console.log('Experience Travel build',window.APP_BUILD);
 // Register service worker for PWA
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
@@ -2239,7 +2239,7 @@ function doSearch(){
 
   const mandatoryRules=[];  if(countryHint)mandatoryRules.push('User expressed interest in: '+countryHint+'. Strongly prioritise destinations in or near this region.');  if(moveReason2)mandatoryRules.push('Primary motivation: '+moveReason2+'. Every recommendation must directly serve this.');  if(tripKind)mandatoryRules.push('Trip type desired: '+tripKind+'. Match destinations exactly.');  if(budget2)mandatoryRules.push('Budget: '+budget2+'. ONLY recommend destinations where this budget is comfortable.');  if(duration)mandatoryRules.push('Duration: '+duration+'. Factor visa requirements for this timeframe.');  if(climate2)mandatoryRules.push('Climate requirement: '+climate2+'. Exclude any destination that fails this.');  if(dealBreakers2)mandatoryRules.push(dealBreakers2+'. ABSOLUTE exclusions — forbidden destinations.');  if(companions)mandatoryRules.push('Travelling with: '+companions+'. Recommendations must suit this group.');  if(work2)mandatoryRules.push('Work: '+work2+'. Factor coworking, internet speed, and time zones.');
 
-  const prompt='You are a world-class '+(isST?'travel':'relocation')+' expert with deep real-world knowledge. Use web search to confirm current visa rules, costs and safety before you answer.\n\n'
+  const prompt='You are a world-class '+(isST?'travel':'relocation')+' expert with deep real-world knowledge. Use your best current knowledge. Only use web search for a quick check if you are unsure about a visa rule; do not over-search.\n\n'
     +'STEP 1 - UNDERSTAND THE PERSON. Read EVERY answer below as one whole picture: their personality, values, how they recharge, lifestyle, health needs, identity, work and money situation. Items marked [importance N/10] matter more the higher N is. Form a clear picture of who this person is before choosing anything.\n\n'
     +'WHO THIS PERSON IS (full profile quiz):\n'+quizLines.join('\n')
     +(allFuLines?'\n\nSTEP 2 - WHAT THEY WANT RIGHT NOW (answered just before this search; these are the most current and decide the shortlist):\n'+allFuLines:'')
@@ -2255,7 +2255,7 @@ function doSearch(){
     +'- neighbourhoods: ["Area 1 — why it suits you","Area 2 — why it suits you"]\n'
     +(isST?'- bestTimeToVisit: "e.g. Oct-Apr, avoid Jun-Sep monsoon"\n':'')
     +'\nRecommend the 4 best '+(isST?'short-term travel destinations':'cities to relocate to')+' for this person.\n'
-    +'Return ONLY valid JSON:\n'
+    +'Return ONLY the JSON object, with no text before or after it and no markdown:\n'
     +'{"results":[{"city":"City","country":"Country","flag":"\ud83c\uddf5\ud83c\uddf9","score":92,"scoreLabel":"Exceptional Match","highlights":["Reason 1","Reason 2","Reason 3","Reason 4"],"costOfLiving":{"monthly":"$1,800-$2,400/mo","rent":"$700-$1,000/mo 1BR","food":"$300-$450/mo"},"visaInfo":{"difficulty":"Easy","summary":"90-day visa-free for most passports","duration":"90 days visa-free"},"safety":{"rating":"High","note":"Safe for solo travellers"},"neighbourhoods":["Neighbourhood 1 — reason","Neighbourhood 2 — reason"],"bestTimeToVisit":"Nov-Apr"}]}';
 
   proxyFetch('search',prompt).then(r=>r.json()).then(data=>{
@@ -2267,7 +2267,8 @@ function doSearch(){
     const txt=data.content
       ?data.content.filter(function(b){return b.type==='text';}).map(function(b){return b.text;}).join('')
       :'';
-    const s=txt.indexOf('{'),e=txt.lastIndexOf('}')+1;
+    let s=txt.indexOf('{"results"');if(s<0)s=txt.indexOf('{');const e=txt.lastIndexOf('}')+1;
+    if(!(s>=0&&e>0))console.error('search: no JSON in reply, stop_reason=',data&&data.stop_reason,'text=',txt.slice(0,200));
     if(s>=0&&e>0){
       try{
         const parsed=JSON.parse(txt.slice(s,e));
@@ -2279,7 +2280,7 @@ function doSearch(){
       setTimeout(()=>syncToGHL('quiz_completed',{destinations:(parsed.results||[]).slice(0,3).map(r=>({city:r.city,country:r.country,score:r.score}))}),500);
           return;
         }
-      }catch(err){console.error('Parse err:',err);}
+      }catch(err){console.error('Parse err:',err,'stop_reason=',data&&data.stop_reason,'tail=',txt.slice(-200));}
     }
     st({scr:'search_error',searchErr:'Could not parse results. Please try again.'});
   }).catch(()=>st({scr:'search_error',searchErr:'Connection error. Please check your internet and try again.'}));
