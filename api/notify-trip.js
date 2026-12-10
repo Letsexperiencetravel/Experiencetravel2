@@ -186,8 +186,12 @@ module.exports = async (req, res) => {
         webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:noreply@letsexperiencetravel.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
         const list = targets.map((e) => '"' + e.replace(/"/g, '') + '"').join(',');
         const sRes = await fetch(SUPABASE_URL + '/rest/v1/push_subscriptions?email=in.(' + encodeURIComponent(list) + ')&select=endpoint,p256dh,auth', { headers: sb });
-        const subs = sRes.ok ? await sRes.json() : [];
-        const text = (String(by || 'Someone').slice(0, 40) + ' ' + String(summary || 'updated the plan')).slice(0, 140);
+        const subsAll = sRes.ok ? await sRes.json() : [];
+        const seenEp = new Set();
+        const subs = subsAll.filter((x) => x && x.endpoint && !seenEp.has(x.endpoint) && seenEp.add(x.endpoint));
+        const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+        const quick = String(summary || 'updated the plan').split(', ').map(cap).join(' \u2022 ');
+        const text = (String(by || 'Someone').slice(0, 40) + ': ' + quick).slice(0, 160);
         const payload = JSON.stringify({
           title: String(tripName || city || trip.city || 'Your trip').slice(0, 60),
           body: text, url: SITE + '/?trip=' + encodeURIComponent(token), tag: 'trip-' + String(token).slice(0, 12),
