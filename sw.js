@@ -24,8 +24,15 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || '/';
+  let token = '';
+  try { token = new URL(url, self.location.origin).searchParams.get('trip') || ''; } catch (e) {}
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) { if ('focus' in c) return c.focus(); }
+    for (const c of list) {
+      if ('focus' in c) {
+        if (token) c.postMessage({ type: 'open-trip', token });
+        return c.focus();
+      }
+    }
     return self.clients.openWindow(url);
   }));
 });
