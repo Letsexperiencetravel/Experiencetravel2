@@ -54,7 +54,7 @@ module.exports = async (req, res) => {
   if (req.method === 'GET') {
     return res.status(200).json({
       deployed: true,
-      build: 'push-2026-12-10-f',
+      build: 'push-2026-12-10-g',
       SUPABASE_URL: !!SUPABASE_URL,
       SUPABASE_SERVICE_ROLE_KEY: !!SUPABASE_SERVICE_ROLE_KEY,
       RESEND_API_KEY: !!RESEND_API_KEY,
@@ -164,7 +164,7 @@ module.exports = async (req, res) => {
       '<div style="font-size:20px;font-weight:800;color:#1a0828">Experience <span style="color:#E535A0">Travel</span></div>' +
       '<h2 style="color:#1a0828;font-size:18px;margin:18px 0 6px">' + who + ' made changes to ' + label + '</h2>' +
       '<ul style="color:#333;font-size:14px;padding-left:20px">' + items + '</ul>' +
-      '<a href="' + SITE + '" style="display:inline-block;margin-top:14px;padding:12px 22px;background:#E535A0;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold">Open the plan</a>' +
+      '<a href="' + SITE + '/?trip=' + encodeURIComponent(token) + '" style="display:inline-block;margin-top:14px;padding:12px 22px;background:#E535A0;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold">Open the plan</a>' +
       '<p style="color:#999;font-size:11px;margin-top:22px">You’re getting this because you have access to this trip on Experience Travel.</p></div>';
     let sent = 0;
     for (const to of targets) {
@@ -190,7 +190,7 @@ module.exports = async (req, res) => {
         const text = (String(by || 'Someone').slice(0, 40) + ' ' + String(summary || 'updated the plan')).slice(0, 140);
         const payload = JSON.stringify({
           title: String(tripName || city || trip.city || 'Your trip').slice(0, 60),
-          body: text, url: SITE, tag: 'trip-' + String(token).slice(0, 12),
+          body: text, url: SITE + '/?trip=' + encodeURIComponent(token), tag: 'trip-' + String(token).slice(0, 12),
         });
         await Promise.all(subs.map(async (sub) => {
           try {
