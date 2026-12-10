@@ -7,7 +7,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 const ORIGIN = 'https://letsexperiencetravel.com';
 const KINDS = {
-  search:    { model: 'claude-sonnet-4-20250514',  max_tokens: 4000, maxChars: 30000, perHour: 6,  web: true },
+  search:    { model: 'claude-sonnet-4-20250514',  max_tokens: 6000, maxChars: 30000, perHour: 6,  web: true },
   itinerary: { model: 'claude-haiku-4-5-20251001', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
 };
 const hits = new Map(); // userId|kind -> [timestamps] (best effort per server instance)
@@ -85,8 +85,9 @@ module.exports = async (req, res) => {
     try {
       const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
       const params = { model: cfg.model, max_tokens: cfg.max_tokens, messages: [{ role: 'user', content: prompt }] };
-      if (cfg.web) params.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 8 }];
+      if (cfg.web) params.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }];
       const response = await client.messages.create(params);
+      console.log('proxy: ok', kind, 'stop=', response.stop_reason, 'out_tokens=', response.usage && response.usage.output_tokens);
       return res.status(200).json(response);
     } catch (err) {
       console.error('proxy: Anthropic error', err && (err.status || err.message));
@@ -101,3 +102,5 @@ module.exports = async (req, res) => {
     return res.status(500).json({ error: 'server' });
   }
 };
+
+module.exports.config = { maxDuration: 60 };
