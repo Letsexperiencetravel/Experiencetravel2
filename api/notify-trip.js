@@ -54,7 +54,7 @@ module.exports = async (req, res) => {
   if (req.method === 'GET') {
     return res.status(200).json({
       deployed: true,
-      build: 'push-2026-12-10-g',
+      build: 'push-2026-12-10-h',
       SUPABASE_URL: !!SUPABASE_URL,
       SUPABASE_SERVICE_ROLE_KEY: !!SUPABASE_SERVICE_ROLE_KEY,
       RESEND_API_KEY: !!RESEND_API_KEY,
@@ -180,6 +180,7 @@ module.exports = async (req, res) => {
 
     // 5. Push notification to every device those people turned notifications on for
     let pushed = 0;
+    let subCount = 0;
     const pushErrors = [];
     if (webpush && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
       try {
@@ -196,6 +197,7 @@ module.exports = async (req, res) => {
           title: String(tripName || city || trip.city || 'Your trip').slice(0, 60),
           body: text, url: SITE + '/?trip=' + encodeURIComponent(token), tag: 'trip-' + String(token).slice(0, 12),
         });
+        subCount = subs.length;
         await Promise.all(subs.map(async (sub) => {
           try {
             await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: 86400, timeout: 10000 });
@@ -208,7 +210,7 @@ module.exports = async (req, res) => {
         }));
       } catch (err) { console.error('push failed', err); }
     }
-    return res.status(200).json({ ok: true, sent, attempted: targets.length, pushed, pushErrors });
+    return res.status(200).json({ ok: true, sent, attempted: targets.length, devices: subCount, pushed, pushErrors, pushReady: !!(webpush && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) });
   } catch (err) {
     console.error('notify-trip error:', err);
     return res.status(500).json({ error: 'Something went wrong' });
