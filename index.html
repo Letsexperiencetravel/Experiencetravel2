@@ -589,7 +589,7 @@ function getNotes(id){
     const img=P[city]||CP[country]||'';
   return`<div style="height:150px;position:relative;overflow:hidden;background:${d.grad}">${img?`<img src="${img}" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy" onerror="this.style.display='none'"/>`:''}<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05),rgba(0,0,0,.55))"></div><div style="position:absolute;top:10px;left:12px;font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))">${noFlag?'':flag}</div>${showCity?`<div style="position:absolute;bottom:10px;left:12px;font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)">${city}</div>`:'' }</div>`
 }
-window.APP_BUILD='notify-2026-12-13-p';console.log('Experience Travel build',window.APP_BUILD);
+window.APP_BUILD='notify-2026-12-13-r';console.log('Experience Travel build',window.APP_BUILD);
 // Register service worker for PWA
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
@@ -820,6 +820,15 @@ function refreshSharedNotes(cityId,done){
   supa.from('shared_trips').select('shared_notes').eq('token',token).maybeSingle()
     .then(({data})=>{
       let changed=false;
+      // Reconcile: if my copy is newer (edits that never reached the server, e.g. while logged out), upload it
+      try{
+        const loc=S.notes[cityId];
+        const me=(S.user?.email||'').toLowerCase();
+        if(loc&&S.user?.id&&!_nq[cityId]&&S.notesId!==cityId&&(loc.lastEdit?.email||'').toLowerCase()===me){
+          let rem=null;try{rem=data?.shared_notes?(typeof data.shared_notes==='object'?data.shared_notes:JSON.parse(data.shared_notes)):null;}catch(e){}
+          if(!rem||(loc.updatedAt||0)>(rem.updatedAt||0)){console.log('reconcile: uploading newer local notes for',cityId);syncDestinationToSupabase(cityId);}
+        }
+      }catch(e){}
       if(data?.shared_notes){
         const notes=typeof data.shared_notes==='object'?data.shared_notes:JSON.parse(data.shared_notes||'{}');
         const local=S.notes[cityId];
@@ -1857,6 +1866,17 @@ function subscribeToSharedTrip(token, cityId, cityName){
   _realtimeSubs[token] = sub;
 }
 
+let _sessWarned=false;
+async function checkSessionAlive(){
+  if(!S.user||!S.user.id||S._unlocking)return true;
+  try{
+    const {data}=await supa.auth.getSession();
+    if(data&&data.session&&data.session.access_token){S._jwt=data.session.access_token;_sessWarned=false;return true;}
+  }catch(e){return true;} // network trouble: don't kick anyone out
+  if(!_sessWarned){_sessWarned=true;toast('Your login expired, so edits were not being shared. Please sign in again.');st({scr:'login',user:null});}
+  return false;
+}
+setInterval(()=>{if(document.visibilityState==='visible')checkSessionAlive();},60000);
 function resubscribeAll(){
   try{
     unsubscribeAll();
@@ -1865,7 +1885,7 @@ function resubscribeAll(){
 }
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible'||!S.user)return;
-  supa.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.access_token)S._jwt=data.session.access_token;}).catch(()=>{}).finally(()=>{resubscribeAll();setTimeout(pollShared,500);});
+  checkSessionAlive().then(ok=>{if(ok){resubscribeAll();setTimeout(pollShared,500);}});
 });
 function unsubscribeAll(){
   Object.values(_realtimeSubs).forEach(sub=>{
