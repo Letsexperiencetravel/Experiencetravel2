@@ -411,14 +411,15 @@ function sendSession(id,force){
   syncDestinationToSupabase(id);
   sendNotifyEmail(id,q,now);
 }
-function sendNotifyEmail(id,q,batch){
+async function sendNotifyEmail(id,q,batch){
+  try{const {data}=await supa.auth.getSession();if(data&&data.session&&data.session.access_token)S._jwt=data.session.access_token;}catch(e){}
   if(!S._jwt)return;
   const s=S.saved.find(x=>x.id===id);
   try{
     fetch('/api/notify-trip',{method:'POST',keepalive:true,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+S._jwt},
       body:JSON.stringify({token:q.token,edits:q.edits,summary:sumEdits(q.edits),batch:batch||Date.now(),by:myDisplayName(),tripName:s?tripLabel(s):'',city:s?s.city:''})
-    }).then(r=>r.json().then(j=>console.log('notify-trip',r.status,j))).catch(e=>console.warn('notify-trip failed',e));
+    }).then(r=>r.json().then(j=>{console.log('notify-trip',r.status,j);window._lastNotify={status:r.status,j:j,at:Date.now()};})).catch(e=>console.warn('notify-trip failed',e));
   }catch(e){}
 }
 function flushNotify(){Object.keys(_nq).forEach(id=>sendSession(id,true));}
@@ -588,7 +589,7 @@ function getNotes(id){
     const img=P[city]||CP[country]||'';
   return`<div style="height:150px;position:relative;overflow:hidden;background:${d.grad}">${img?`<img src="${img}" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy" onerror="this.style.display='none'"/>`:''}<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05),rgba(0,0,0,.55))"></div><div style="position:absolute;top:10px;left:12px;font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))">${noFlag?'':flag}</div>${showCity?`<div style="position:absolute;bottom:10px;left:12px;font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)">${city}</div>`:'' }</div>`
 }
-window.APP_BUILD='notify-2026-12-10-n';console.log('Experience Travel build',window.APP_BUILD);
+window.APP_BUILD='notify-2026-12-13-p';console.log('Experience Travel build',window.APP_BUILD);
 // Register service worker for PWA
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
@@ -1849,10 +1850,23 @@ function subscribeToSharedTrip(token, cityId, cityName){
     })
     .subscribe((status)=>{
       console.log('Realtime status for', cityName+':', status);
+      if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){
+        setTimeout(()=>{if(_realtimeSubs[token]===sub){try{supa.removeChannel(sub);}catch(e){}delete _realtimeSubs[token];if(S.user)subscribeToSharedTrip(token,cityId,cityName);}},4000);
+      }
     });
   _realtimeSubs[token] = sub;
 }
 
+function resubscribeAll(){
+  try{
+    unsubscribeAll();
+    (S.saved||[]).forEach(it=>{const sd=S.shareData[it.id];if(sd&&sd.token)subscribeToSharedTrip(sd.token,it.id,it.city);});
+  }catch(e){console.warn('resubscribe',e);}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||!S.user)return;
+  supa.auth.getSession().then(({data})=>{if(data&&data.session&&data.session.access_token)S._jwt=data.session.access_token;}).catch(()=>{}).finally(()=>{resubscribeAll();setTimeout(pollShared,500);});
+});
 function unsubscribeAll(){
   Object.values(_realtimeSubs).forEach(sub=>{
     try{supa.removeChannel(sub);}catch(e){}
@@ -1861,8 +1875,8 @@ function unsubscribeAll(){
 }
 
 function showSharedNotification(cityName, message){
-  // With push on, the phone already shows one notification, so skip the second in-app banner
-  if(window._pushOn&&typeof Notification!=='undefined'&&Notification.permission==='granted')return;
+  // Only skip the in-app banner when the app is in the background (the phone shows the push instead)
+  if(document.visibilityState==='hidden')return;
   // In-app toast with trip name (text is escaped: collaborators control it)
   const el=document.createElement('div');
   el.style.cssText='position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1a1a2e;border:1px solid #E535A0;color:#fff;padding:12px 20px;border-radius:12px;font-size:13px;font-weight:600;z-index:9999;max-width:300px;text-align:center;box-shadow:0 4px 20px rgba(229,53,160,.3)';
@@ -2926,7 +2940,9 @@ function rCo(){const times=['Morning (9–11am)','Midday (11am–1pm)','Afternoo
 function acPushRow(){
   const st0=!pushSupported()?'Not available on this device. On iPhone, add the app to your Home Screen first.':window._pushOn?'On for this device':(Notification.permission==='denied'?'Blocked — turn on in phone/browser settings':'Off');
   const btn=window._pushOn?'<button onclick="testPush()" style="margin-top:8px;background:#E535A0;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer">Send test notification</button><button onclick="fixPush()" style="margin:8px 0 0 8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:8px 12px;font-size:12px;cursor:pointer">Reconnect</button>':(pushSupported()&&Notification.permission!=='denied'?'<button onclick="fixPush()" style="margin-top:8px;background:#E535A0;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer">Turn on</button>':'');
-  return'<div style="font-size:13px;color:rgba(255,255,255,.7)">🔔 '+st0+'</div>'+btn;
+  let ln='';const L=window._lastNotify;
+  if(L){const j=L.j||{};ln='<div style="margin-top:10px;font-size:11.5px;color:rgba(255,255,255,.5);line-height:1.5">Last shared update: '+(L.status===200?('emails sent '+(j.sent||0)+', other people\'s devices found '+(j.devices==null?'?':j.devices)+', pushes delivered '+(j.pushed||0)+(j.pushReady===false?' — push keys/web-push missing on the server':'')+(j.pushErrors&&j.pushErrors.length?' — error '+j.pushErrors[0].status:'')):('failed ('+L.status+')'))+'</div>';}
+  return'<div style="font-size:13px;color:rgba(255,255,255,.7)">🔔 '+st0+'</div>'+btn+ln;
 }
 window.fixPush=async function(){try{await disablePush();}catch(e){}const r=await enablePush(true);toast(r==='on'?'🔔 Notifications reconnected':r==='denied'?'Notifications are blocked in your settings':"Couldn't connect — try again");try{localStorage.setItem('et_pushbar_done','1');}catch(e){}render();};
 function rAc(){const u=S.user||{},tab=S.acTab||'info';const tabs=[{id:'info',lb:'Personal Info'},{id:'password',lb:'Password'},{id:'profile',lb:'Quiz Profile'}];return`<div style="position:fixed;inset:0;z-index:350;background:rgba(0,0,0,.45)" onclick="if(event.target===event.currentTarget)st({showAc:false,acMsg:'',acPwMsg:''})"><div class="ap"><div style="padding:18px;border-bottom:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:space-between"><div style="display:flex;align-items:center;gap:12px"><div style="width:48px;height:48px;border-radius:50%;background:${Y};display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;color:#111;font-family:'Syne',sans-serif;border:2px solid ${P};box-shadow:3px 3px 0 ${P}">${gi((u.firstName||'U')+' '+(u.lastName||''))}</div><div><div style="font-family:'Syne',sans-serif;font-weight:700;font-size:15px;color:#fff">${u.firstName||''} ${u.lastName||''}</div><div style="font-size:11.5px;color:rgba(255,255,255,.3)">${S.isPro?`Pro Member (${searchesLeft()} left today)`:'Free Plan'}</div></div></div><button onclick="st({showAc:false,acMsg:'',acPwMsg:''})" style="background:var(--D3);border:1.5px solid rgba(255,255,255,.1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:15px;color:rgba(255,255,255,.5)">✕</button></div>
