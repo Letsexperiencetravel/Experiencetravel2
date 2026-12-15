@@ -712,6 +712,8 @@ p{line-height:1.5}
 #a2hs-overlay div[style*="linear-gradient(135deg"]{background:#FF1493!important;border:2px solid #171717!important;border-radius:4px!important;color:#fff!important;font-family:'Space Grotesk',sans-serif;font-weight:800}
 #a2hs-overlay div[style*="rgba(255,255,255,.05)"]{background:#fff!important;border:2px solid #171717!important;border-radius:4px!important}
 .ex-ph{overflow:hidden}.ex-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--yellow,#FFE94D);font:800 20px 'Space Grotesk',sans-serif;color:#171717;text-align:center;padding:8px}
+.sp-img,.ex-ph{position:relative}
 
 </style>
 </head><body>
@@ -3593,13 +3595,19 @@ function wpGet(city,country){
     return u;});
 }
 function phFix(el){
-  if(!el||el._pf)return;el._pf=1;
+  if(!el)return;
+  const st=+(el._st||0);if(el._busy)return;
   const p=String(el.getAttribute('data-pc')||'').split('|');
   if(!p[0])return;
-  wpGet(p[0],p[1]||'').then(u=>{if(u){el.onerror=function(){el.style.display='none'};el.src=u;el.style.display='block';}else{el.style.display='none';}});
+  el._st=st+1;
+  const give=(u)=>{el.onerror=function(){phFix(el)};el.style.display='block';el.src=u;};
+  const holder=()=>{el.onerror=null;el.removeAttribute('src');el.style.display='none';const par=el.parentNode;if(par&&!par.querySelector('.ph-ph')){const d=document.createElement('div');d.className='ph-ph';d.textContent=p[0];par.insertBefore(d,el);}};
+  if(st===0){el._busy=1;wpGet(p[0],p[1]||'').then(u=>{el._busy=0;if(u&&u!==el.src)give(u);else phFix(el);});}
+  else if(st===1){give('https://loremflickr.com/640/420/'+encodeURIComponent(p[0].toLowerCase().replace(/[^a-z ]/g,'').trim().replace(/ +/g,','))+',city?lock='+(p[0].length*7+p[0].charCodeAt(0)));}
+  else holder();
 }
 function phScan(){document.querySelectorAll('img[data-pc]').forEach(el=>{
-  if(!el.getAttribute('src')||(el.complete&&el.naturalWidth===0))phFix(el);
+  if(!el.getAttribute('src')||(el.complete&&el.naturalWidth===0&&el.style.display!=='none'&&!el._busy))phFix(el);
   else if(!el._wt){el._wt=1;setTimeout(()=>{if(!(el.complete&&el.naturalWidth>0))phFix(el);},4500);}
 });}
 document.addEventListener('error',function(e){const t=e.target;if(t&&t.tagName==='IMG'&&t.getAttribute&&t.getAttribute('data-pc')&&!t._pf)phFix(t);},true);
