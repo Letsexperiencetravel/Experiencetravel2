@@ -677,6 +677,8 @@ p{line-height:1.5}
  .i2-bot p{font-size:12px;margin-bottom:8px}.i2-bot .cbtn2{margin-top:8px}
 }
 @media (max-height:640px){.i2-tags span{font-size:11px;padding:2px 6px}.i2-hl{font-size:20px}.i2-top .nav-ic{width:36px!important;height:36px!important}}
+.fgo{margin-top:10px;padding:6px 12px;background:#FF1493;color:#fff;border:2px solid #171717;border-radius:4px;font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:13px;box-shadow:2px 2px 0 #171717;white-space:nowrap}
+.ex-ph{position:relative}
 
 </style>
 </head><body>
@@ -1684,7 +1686,7 @@ function exSearch(v){window._exQ=v;const g=document.getElementById('ex-grid');if
 function exFav(e,c){e.stopPropagation();const i=window._favs.indexOf(c);if(i>=0)window._favs.splice(i,1);else window._favs.push(c);try{localStorage.setItem('et_favs',JSON.stringify(window._favs))}catch(x){}const g=document.getElementById('ex-grid');if(g)g.innerHTML=exCards();}
 function exPick(c,k){S.exSel={c:c,k:k};render();}
 function exStart(tt){const k=S.exSel&&S.exSel.k;S.exSel=null;st({scr:'fu',tt:tt,fA:k?{0:k}:{},fI:0});}
-function exCards(){const f=window._exF,q=(window._exQ||'').toLowerCase().trim();const L=EXPLORE.filter(d=>(f==='all'||d.t.includes(f))&&(!q||(d.c+' '+d.k+' '+d.t.join(' ')).toLowerCase().includes(q)));if(!L.length)return'<div class="ex-none">No matches yet. Try another search.</div>';return L.map(d=>`<div class="win ex-card" onclick="exPick('${d.c}','${d.k}')"><div class="wtitle sm"></div><div class="ex-ph" style="background-image:url('https://images.unsplash.com/photo-${d.p}?w=500&q=75')"><button class="ex-h ${window._favs.includes(d.c)?'on':''}" onclick="exFav(event,'${d.c}')" aria-label="Save">${window._favs.includes(d.c)?'♥':'♡'}</button></div><div class="ex-n"><b>${d.c}</b><span>${d.k}</span></div></div>`).join('');}
+function exCards(){const f=window._exF,q=(window._exQ||'').toLowerCase().trim();const L=EXPLORE.filter(d=>(f==='all'||d.t.includes(f))&&(!q||(d.c+' '+d.k+' '+d.t.join(' ')).toLowerCase().includes(q)));if(!L.length)return'<div class="ex-none">No matches yet. Try another search.</div>';return L.map(d=>`<div class="win ex-card" onclick="ccStart('${d.c}')"><div class="wtitle sm"></div><div class="ex-ph" style="background-image:url('https://images.unsplash.com/photo-${d.p}?w=500&q=75')"></div><div class="ex-n"><b>${d.c}</b><span>${d.k}</span></div></div>`).join('');}
 function rExplore(){const chips=[['all','All'],['beaches','Beaches'],['cities','Cities'],['abroad','Move Abroad']];const sel=S.exSel;return`<div>${rNav()}<div class="ex-pg" style="padding-top:${pp()}px"><div class="ex-hd"><div class="ex-ti"><i>Explore</i><b>Destinations</b></div><div class="ex-globe">🌍</div></div><div class="ex-search"><span>🔍</span><input type="text" placeholder="Search a location, country, or lifestyle..." value="${escH(window._exQ||'')}" oninput="exSearch(this.value)"/></div><div class="ex-chips">${chips.map(c=>`<button class="ex-chip ${window._exF===c[0]?'on':''}" onclick="exSet('${c[0]}')">${c[1]}</button>`).join('')}</div><div class="ex-grid" id="ex-grid">${exCards()}</div></div>${sel?`<div class="ov" onclick="S.exSel=null;render()"><div class="win ex-pop" onclick="event.stopPropagation()"><div class="wtitle"></div><div class="ex-pop-b"><div class="ex-pop-t">${escH(sel.c)}, ${escH(sel.k)}</div><p>Want to see how well ${escH(sel.c)} fits you? Take a quick quiz and we will match it against your answers.</p><button class="pbtn" onclick="exStart('lt')">Match me to move abroad</button><button class="cbtn2" onclick="exStart('st')">Match me for a trip</button></div></div></div>`:''}</div>`}
 function tabBar(){
   if(!S.user||!['dash','results','explore'].includes(S.scr))return'';
@@ -2579,10 +2581,10 @@ function rDash(){
   <!-- CITY CHECK -->
   <form class="win cc-bar" onsubmit="event.preventDefault();ccStart(document.getElementById('cc-q').value);return false"><div class="wtitle"></div><div class="cc-body"><div class="cc-lb">Curious about a place?</div><div class="cc-row"><input id="cc-q" type="text" placeholder="Search any city, e.g. Lisbon" autocomplete="off" maxlength="60" aria-label="Search any city"/><button type="submit" class="pbtn cc-go">Check my match</button></div></div></form>
   <div class="folders">
-    <div class="folder" onclick="st({scr:'fu',tt:'lt',fA:{},fI:0})"><i class="ftab"></i><div class="fic">🌐</div><div class="flb">Move<br>Abroad</div></div>
-    <div class="folder" onclick="st({scr:'fu',tt:'st',fA:{},fI:0})"><i class="ftab"></i><div class="fic">🌴</div><div class="flb">Travel<br>Short-Term</div></div>
+    <div class="folder" onclick="st({scr:'fu',tt:'lt',fA:{},fI:0})"><i class="ftab"></i><div class="fic">🌐</div><div class="flb">Move<br>Abroad</div><div class="fgo">Find matches →</div></div>
+    <div class="folder" onclick="st({scr:'fu',tt:'st',fA:{},fI:0})"><i class="ftab"></i><div class="fic">🌴</div><div class="flb">Travel<br>Short-Term</div><div class="fgo">Find matches →</div></div>
   </div>
-  <div class="ready" onclick="st({scr:'readiness',rqA:{},rqI:0})"><div class="ready-t">Your Travel Readiness</div><div class="ready-bar"><div class="ready-bg"><i style="width:${rqDone?rqScore:0}%"></i></div><b>${rqDone?rqScore+'%':'Start'}</b></div></div>
+  <div class="ready" onclick="st({scr:'readiness',rqA:{},rqI:0})"><div class="ready-t">Your Moving Abroad Readiness</div><div class="ready-bar"><div class="ready-bg"><i style="width:${rqDone?rqScore:0}%"></i></div><b>${rqDone?rqScore+'%':'Start'}</b></div></div>
   <!-- Divider -->
   <div style="height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.08),transparent);margin-bottom:32px"></div>
 
