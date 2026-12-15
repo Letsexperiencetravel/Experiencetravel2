@@ -12,7 +12,7 @@ async function j(url, log) {
     return await r.json();
   } catch (e) { log.push('ERR ' + (e && e.message) + ' ' + url.slice(0, 80)); return null; }
 }
-const big = (u) => (u ? u.replace(/\/(\d+)px-/, '/800px-') : '');
+const big = (u) => (u ? u.replace(/\/(\d+)px-/, '/960px-') : '');
 
 async function viaSummary(title, log) {
   const d = await j('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')) + '?redirect=true', log);
@@ -20,7 +20,7 @@ async function viaSummary(title, log) {
   return big(d.thumbnail && d.thumbnail.source) || (d.originalimage && d.originalimage.source) || '';
 }
 async function viaSearch(q, log) {
-  const d = await j('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=3&gsrsearch=' + encodeURIComponent(q) + '&prop=pageimages&piprop=thumbnail&pithumbsize=800', log);
+  const d = await j('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=3&gsrsearch=' + encodeURIComponent(q) + '&prop=pageimages&piprop=thumbnail&pithumbsize=960', log);
   const pages = d && d.query && d.query.pages;
   if (!pages) return '';
   const arr = Object.values(pages).sort((a, b) => (a.index || 9) - (b.index || 9));
@@ -28,7 +28,7 @@ async function viaSearch(q, log) {
   return '';
 }
 async function viaCommons(q, log) {
-  const d = await j('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=5&gsrsearch=' + encodeURIComponent(q + ' skyline') + '&prop=imageinfo&iiprop=url&iiurlwidth=800', log);
+  const d = await j('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=5&gsrsearch=' + encodeURIComponent(q + ' skyline') + '&prop=imageinfo&iiprop=url&iiurlwidth=960', log);
   const pages = d && d.query && d.query.pages;
   if (!pages) return '';
   for (const p of Object.values(pages)) {
@@ -55,10 +55,12 @@ module.exports = async (req, res) => {
   try {
     const img = await fetch(src, { headers: { 'User-Agent': UA } });
     log.push(img.status + ' IMG ' + src.slice(0, 100));
-    if (!img.ok) return debug ? res.status(200).json({ found: false, src, log }) : res.status(404).send('no photo');
+    let img2 = img;
+    if (!img.ok && /\/\d+px-/.test(src)) { img2 = await fetch(src.replace(/\/\d+px-/, '/500px-'), { headers: { 'User-Agent': UA } }); log.push(img2.status + ' IMG500'); }
+    if (!img2.ok) return debug ? res.status(200).json({ found: false, src, log }) : res.status(404).send('no photo');
     if (debug) return res.status(200).json({ found: true, src, log });
-    const buf = Buffer.from(await img.arrayBuffer());
-    res.setHeader('Content-Type', img.headers.get('content-type') || 'image/jpeg');
+    const buf = Buffer.from(await img2.arrayBuffer());
+    res.setHeader('Content-Type', img2.headers.get('content-type') || 'image/jpeg');
     res.setHeader('Cache-Control', 'public, s-maxage=2592000, max-age=604800, stale-while-revalidate=86400');
     return res.status(200).send(buf);
   } catch (e) { return debug ? res.status(200).json({ found: false, err: String(e), log }) : res.status(404).send('no photo'); }
