@@ -878,6 +878,14 @@ async function apiHeaders(){
   if(jwt)h.Authorization='Bearer '+jwt;
   return h;
 }
+window.parseAiJson=function(t){
+  try{return JSON.parse(t);}catch(e){
+    // reply was cut off: keep the complete results and close the list
+    let cut=t.lastIndexOf('},{"city"');
+    while(cut>0){try{return JSON.parse(t.slice(0,cut+1)+']}');}catch(e2){cut=t.lastIndexOf('},{"city"',cut-1);}}
+    throw e;
+  }
+};
 function proxyFetch(kind,content){
   window._aiErr='';
   return apiHeaders().then(h=>fetch('/api/proxy',{method:'POST',headers:h,body:JSON.stringify({kind:kind,messages:[{role:'user',content:content}]})})).then(r=>{if(!r.ok){r.clone().json().then(j=>{window._aiErr='HTTP '+r.status+(j&&j.upstream_status?' / upstream '+j.upstream_status:'')+(j&&j.detail?' - '+j.detail:(j&&j.error?' - '+j.error:''));try{render()}catch(e){}}).catch(()=>{window._aiErr='HTTP '+r.status;try{render()}catch(e){}});}return r;});
@@ -2916,7 +2924,7 @@ function doSearch(){
     +'- timingNote: "1 short sentence about the chosen month there: weather, flight and hotel price level, crowds; or the best months if they are not sure"\n'
     +'- gettingThere: "1 short sentence on how easy it is for THIS person to get there and enter: flights from their region and visa-free days or visa route for their nationality"\n'
     +'- neighbourhoods: ["Area 1 — why it suits you","Area 2 — why it suits you"]\n'
-    +'- pros: 5 specific pros for THIS person, each one sentence (max 28 words) naming real details (areas, numbers, services)\n- cons: 4 honest, specific cons for THIS person, each one sentence (max 28 words): real downsides such as costs, bureaucracy, climate extremes, noise, language, safety issues\n- compare: {climate:"average temps by season in F and rain/humidity, max 18 words", internet:"typical home internet speed and reliability", healthcare:"quality, cost and expat insurance in max 16 words", english:"how widely English is spoken", expats:"size and type of expat or traveller community", transport:"getting around: metro, walkability, car needed?", lifestyle:"nightlife, food, nature, culture in max 16 words", safetyScore:7, visaEase:"Easy/Moderate/Complex plus the main visa name"}\n'
+    +'- pros: 4 specific pros for THIS person, each ONE short sentence (max 18 words) with a real detail\n- cons: 3 honest specific cons for THIS person, each ONE short sentence (max 18 words)\n- compare: {climate:"seasonal temps in F, max 10 words", internet:"typical speed, max 6 words", healthcare:"max 10 words", english:"max 6 words", expats:"max 8 words", transport:"max 10 words", lifestyle:"max 10 words", safetyScore:7, visaEase:"Easy/Moderate/Complex plus visa name, max 8 words"}\nKEEP EVERY FIELD SHORT so the whole JSON stays compact and complete.\n'
     +(isST?'- bestTimeToVisit: "e.g. Oct-Apr, avoid Jun-Sep monsoon"\n':'')
     +'\nRecommend the 4 best '+(isST?'short-term travel destinations':'cities to relocate to')+' for this person.\n'
     +'Return ONLY the JSON object, with no text before or after it and no markdown:\n'
@@ -2935,7 +2943,7 @@ function doSearch(){
     if(!(s>=0&&e>0))console.error('search: no JSON in reply, stop_reason=',data&&data.stop_reason,'text=',txt.slice(0,200));
     if(s>=0&&e>0){
       try{
-        const parsed=JSON.parse(txt.slice(s,e));
+        const parsed=window.parseAiJson(txt.slice(s,e));
         if(parsed.results&&parsed.results.length){
           S.searchCache[cacheKey]={res:parsed.results,ts:Date.now()};
           saveState();
@@ -3006,7 +3014,7 @@ function ccRun(){
    +'Highlights: 4 short items. The first 2 are reasons it FITS this person, the last 2 are honest concerns or trade-offs for THIS person. No generic facts.\n'
    +'If "'+city+'" is not a real place, return {"results":[]}.\n\n'
    +'\n\nACCURACY AND DETAIL RULES (very important):\n- Every result MUST be one specific, real city or town. NEVER a whole country, region or phrases like the word nationwide. The city field is only the place name.\n- Use only facts you are confident are true. Give specific numbers (price ranges in USD, flight hours, visa days, fees) and name real things: real neighbourhoods, real visa names (e.g. Digital Nomad Visa, Schengen 90/180 days), real airports, real transit options.\n- Visa details must reflect the rules for the passport of THIS person. Say the visa name, how long they can stay, and any key requirement (income, insurance, application). If you are not sure a rule is current, say to verify on the official government site. Never invent a rule.\n- Cost figures must be realistic for the current year and consistent: rent + food + transport should add up close to the monthly total.\n- Highlights: 4 detailed, specific points (1-2 sentences each) tying real features of the place (named neighbourhoods, climate numbers, internet speed, healthcare, community, activities) to the answers of THIS person. No generic filler.\n- Be honest: include real downsides in the data (a safety note should mention real risks such as petty theft, scams or natural hazards when they exist).\n- Safety note and neighbourhoods must be specific to the city. Neighbourhoods: name 2-3 real areas with a short reason each.\n'+'Return ONLY a JSON object, no markdown, with exactly ONE result using these fields with accurate current data:\n'
-   +'- pros: 5 specific pros for THIS person, each one sentence (max 28 words) naming real details (areas, numbers, services)\n- cons: 4 honest, specific cons for THIS person, each one sentence (max 28 words): real downsides such as costs, bureaucracy, climate extremes, noise, language, safety issues\n- compare: {climate:"average temps by season in F and rain/humidity, max 18 words", internet:"typical home internet speed and reliability", healthcare:"quality, cost and expat insurance in max 16 words", english:"how widely English is spoken", expats:"size and type of expat or traveller community", transport:"getting around: metro, walkability, car needed?", lifestyle:"nightlife, food, nature, culture in max 16 words", safetyScore:7, visaEase:"Easy/Moderate/Complex plus the main visa name"}\n'
+   +'- pros: 4 specific pros for THIS person, each ONE short sentence (max 18 words) with a real detail\n- cons: 3 honest specific cons for THIS person, each ONE short sentence (max 18 words)\n- compare: {climate:"seasonal temps in F, max 10 words", internet:"typical speed, max 6 words", healthcare:"max 10 words", english:"max 6 words", expats:"max 8 words", transport:"max 10 words", lifestyle:"max 10 words", safetyScore:7, visaEase:"Easy/Moderate/Complex plus visa name, max 8 words"}\nKEEP EVERY FIELD SHORT so the whole JSON stays compact and complete.\n'
    +'{"results":[{"city":"City","country":"Country","flag":"🇵🇹","score":82,"scoreLabel":"Excellent Match","highlights":["Fit reason","Fit reason","Concern","Concern"],"costOfLiving":{"monthly":"$1,800-$2,400/mo","rent":"$700-$1,000/mo 1BR","food":"$300-$450/mo"},"visaInfo":{"difficulty":"Easy","summary":"best visa option for this person in 1 sentence","duration":"90 days visa-free"},"safety":{"rating":"High","note":"1 sentence for this traveller type"},"timingNote":"1 short sentence on weather, prices and crowds for their timing","gettingThere":"1 short sentence on flights and entry for their passport","neighbourhoods":["Area 1 - why it suits you","Area 2 - why it suits you"],"bestTimeToVisit":"Nov-Apr"}]}';
   st({cc:null,scr:'loading'});
   proxyFetch('search',prompt).then(r=>r.json()).then(data=>{
