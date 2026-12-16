@@ -7,8 +7,8 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 const ORIGIN = 'https://letsexperiencetravel.com';
 const KINDS = {
-  search:    { model: 'claude-sonnet-4-20250514',  max_tokens: 6500, maxChars: 30000, perHour: 6,  web: true },
-  itinerary: { model: 'claude-haiku-4-5-20251001', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
+  search:    { model: 'claude-sonnet-5-5',  max_tokens: 6500, maxChars: 30000, perHour: 6,  web: true },
+  itinerary: { model: 'claude-haiku-5-5', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
 };
 const hits = new Map(); // userId|kind -> [timestamps] (best effort per server instance)
 function tooMany(key, max) {
@@ -86,12 +86,26 @@ module.exports = async (req, res) => {
       const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
       const params = { model: cfg.model, max_tokens: cfg.max_tokens, messages: [{ role: 'user', content: prompt }] };
       if (cfg.web) params.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 8 }];
+      // if a model name is not available (404), try other current models in turn
+      const FALLBACKS = { 'claude-sonnet-5-5': ['claude-sonnet-4-5', 'claude-opus-5-5'], 'claude-haiku-5-5': ['claude-haiku-4-5', 'claude-sonnet-5-5'] };
+      const create = async (p) => {
+        try { return await client.messages.create(p); }
+        catch (e) {
+          if (e && e.status === 404) {
+            for (const m of (FALLBACKS[p.model] || [])) {
+              try { return await client.messages.create(Object.assign({}, p, { model: m })); } catch (e2) { if (!(e2 && e2.status === 404)) throw e2; }
+            }
+            if (p.tools) { const q = Object.assign({}, p); delete q.tools; return await client.messages.create(q); }
+          }
+          throw e;
+        }
+      };
       let response;
-      try { response = await client.messages.create(params); }
+      try { response = await create(params); }
       catch (e1) {
         // one automatic retry for busy / rate-limited / temporary errors
         const stx = e1 && e1.status;
-        if (stx === 429 || stx === 529 || (stx >= 500 && stx < 600)) { await new Promise(r => setTimeout(r, 2500)); response = await client.messages.create(params); }
+        if (stx === 429 || stx === 529 || (stx >= 500 && stx < 600)) { await new Promise(r => setTimeout(r, 2500)); response = await create(params); }
         else throw e1;
       }
       return res.status(200).json(response);
