@@ -3725,13 +3725,13 @@ function wpGet(city,country){
 }
 function phFix(el){
   if(!el)return;
-  const st=+(el._st||0);if(el._busy)return;
+  const st=+(el._st||0);if(el._busy)return;const now=Date.now();if(el._lt&&now-el._lt<1200)return;el._lt=now;
   const p=String(el.getAttribute('data-pc')||'').split('|');
   if(!p[0])return;
   el._st=st+1;
   const give=(u)=>{el.onerror=function(){phFix(el)};el.style.display='block';el.src=u;};
   const holder=()=>{el.onerror=null;el.removeAttribute('src');el.style.display='none';const par=el.parentNode;if(par&&!par.querySelector('.ph-ph')){const d=document.createElement('div');d.className='ph-ph';d.textContent=p[0];par.insertBefore(d,el);}};
-  if(st===0){const a=getPhotoUrl(p[0],p[1]||'');if(a&&a!==el.getAttribute('src')){give(a);return;}el._st=1;return phFix(el);}
+  if(st===0){el._st=2;give('/api/city-photo?city='+encodeURIComponent(p[0])+'&country='+encodeURIComponent(p[1]||''));return;}
   if(st===1){give('/api/city-photo?city='+encodeURIComponent(p[0])+'&country='+encodeURIComponent(p[1]||''));return;}
   if(st===2){el._busy=1;wpGet(p[0],p[1]||'').then(u=>{el._busy=0;if(u&&u!==el.src)give(u);else{el._st=98;phFix(el);}});}
   else if(st===99){give('https://loremflickr.com/640/420/'+encodeURIComponent(p[0].toLowerCase().replace(/[^a-z ]/g,'').trim().replace(/ +/g,','))+',city?lock='+(p[0].length*7+p[0].charCodeAt(0)));}
