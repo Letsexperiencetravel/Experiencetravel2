@@ -8,7 +8,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const ORIGIN = 'https://letsexperiencetravel.com';
 const KINDS = {
   search:    { model: 'claude-haiku-5-5',  max_tokens: 8000, maxChars: 30000, perHour: 6,  web: false },
-  itinerary: { model: 'claude-haiku-5-5', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
+  itinerary: { model: 'claude-haiku-5-5', max_tokens: 2500,  maxChars: 3000,  perHour: 40, web: false },
 };
 
 // Picks a model that actually exists on your Anthropic account (newest first), so a retired model name can never break the app again.
