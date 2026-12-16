@@ -721,6 +721,16 @@ p{line-height:1.5}
 .win.res-hero,.res-hero,.res-hero-img{overflow:visible!important}
 .res-hero-img>div:first-child{overflow:hidden}
 .burst{z-index:6!important}
+/* polish pass 3 */
+.toast{bottom:auto!important;top:84px!important;max-width:86vw;text-align:center;z-index:9999!important}
+.sv-pills{display:flex!important;flex-wrap:nowrap!important;gap:6px!important;margin-bottom:12px!important}
+.sv-pills>div{flex:1 1 0;min-width:0;text-align:center;white-space:nowrap;padding:6px 4px!important;font-size:11px!important;border:2px solid #171717!important;border-radius:6px!important;background:#fff!important;color:#171717!important}
+.ex-d{display:block;font-style:normal;font-size:11.5px;color:#4a403b;line-height:1.3;margin-top:3px}
+.ex-c{display:block;font-style:normal;font-size:12px;font-weight:800;color:var(--hp,#FF1493);margin-top:3px}
+.acc-note{font-size:11.5px;line-height:1.4;color:#70645E;text-align:center;max-width:340px;margin:6px auto 10px}
+.t-bar i{font-style:normal;font:800 11px 'Pixelify Sans','Space Grotesk',sans-serif;letter-spacing:.1em;color:#171717;padding-left:8px}
+.sv-tabs{padding:0 0 14px!important;justify-content:flex-start}
+.t-bar i{color:#fff!important;-webkit-text-stroke:0!important;text-shadow:none!important;font-weight:700!important}
 
 </style>
 </head><body>
@@ -1089,6 +1099,7 @@ function getNotes(id){
     const img=P[city]||CP[country]||'';
   return`<div style="height:150px;position:relative;overflow:hidden;background:${d.grad}"><img data-pc="${String(city).replace(/"/g,'')}|${String(country||'').replace(/"/g,'')}" ${img?`src="${img}"`:''} style="width:100%;height:100%;object-fit:cover;display:${img?'block':'none'}" loading="lazy" onerror="phFix(this)"/><div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05),rgba(0,0,0,.55))"></div><div style="position:absolute;top:10px;left:12px;font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))">${noFlag?'':flag}</div>${showCity?`<div style="position:absolute;bottom:10px;left:12px;font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8)">${city}</div>`:'' }</div>`
 }
+if(!/[?&]debug=1/.test(location.search)){console.log=function(){};}
 window.APP_BUILD='retro-2026-12-13-a';console.log('Experience Travel build',window.APP_BUILD);
 // Register service worker for PWA
 if('serviceWorker' in navigator){
@@ -1279,9 +1290,9 @@ function defaultNotes(tt){
 }
 
 const TDATA=[
-  {name:"Sarah M.",loc:"🇺🇸 → 🇵🇹",role:"Remote Product Designer",quote:"I moved to Lisbon 6 months ago and this app was the first thing that made it feel possible. Matched at 95% — here I am, living proof it works."},
-  {name:"James T.",loc:"🇬🇧 → 🇨🇴",role:"Freelance Developer",quote:"Genuinely accurate matching. Found Medellín through Experience Reality, booked a free consultation call, and I've been here 3 months. The readiness quiz showed me exactly what I was missing."},
-  {name:"Aisha K.",loc:"🇨🇦 → 🇪🇸",role:"Digital Nomad & Educator",quote:"The destination journal keeps me coming back. I use it to track visa checklists and housing links. It's my entire relocation hub. Matched with Barcelona and never looked back."},
+  {tag:"MATCHING",name:"Built around you",loc:"\ud83e\udded",role:"Personality + lifestyle",quote:"Your whole quiz profile \u2014 values, budget, climate, work and deal-breakers \u2014 is used to score every destination for you."},
+  {tag:"PLANNING",name:"Plan together",loc:"\ud83d\udc65",role:"Share trips",quote:"Save a trip, invite friends or family, and edit notes and checklists together with live updates."},
+  {tag:"DETAILS",name:"Know before you go",loc:"\ud83d\udccb",role:"Visas, costs, neighbourhoods",quote:"Every match shows estimated monthly costs, visa options, safety and the best areas to stay."},
 ];
 const CITYDB={
 'Portugal':{visas:[{name:'D8 Digital Nomad Visa',dur:'1 year (renewable)',cost:'~$75 application fee',proc:'4–8 weeks',req:['Proof of remote income ($1,070+/month)','Valid passport 6+ months','Health insurance','Criminal background check','NIF tax number']},{name:'D7 Passive Income Visa',dur:'2 years (renewable)',cost:'~$90 application fee',proc:'6–10 weeks',req:['Proof of passive income ($760+/month)','Bank statements (3 months)','Health insurance','Clean criminal record','Accommodation proof']},{name:'Golden Visa (Investment)',dur:'2 years (leads to PR)',cost:'€250k–500k investment',proc:'3–6 months',req:['Investment in Portugal','Clean criminal record','Valid passport','Health insurance']}],areas:{'Lisbon':['Príncipe Real — upscale, boutique shops, central','Alfama — historic, authentic, budget-friendly','Chiado — cultural hub, great restaurants','Intendente — up-and-coming, affordable, artsy','Belém — quiet, family-friendly, riverside'],'Porto':['Baixa — city centre, easy transport','Bonfim — local vibe, increasingly popular','Foz do Douro — upscale beachside living','Paranhos — student area, affordable','Matosinhos — beach town, great seafood']}},
@@ -1728,7 +1739,8 @@ function exSearch(v){window._exQ=v;const g=document.getElementById('ex-grid');if
 function exFav(e,c){e.stopPropagation();const i=window._favs.indexOf(c);if(i>=0)window._favs.splice(i,1);else window._favs.push(c);try{localStorage.setItem('et_favs',JSON.stringify(window._favs))}catch(x){}const g=document.getElementById('ex-grid');if(g)g.innerHTML=exCards();}
 function exPick(c,k){S.exSel={c:c,k:k};render();}
 function exStart(tt){const k=S.exSel&&S.exSel.k;S.exSel=null;st({scr:'fu',tt:tt,fA:k?{0:k}:{},fI:0});}
-function exCards(){const f=window._exF,q=(window._exQ||'').toLowerCase().trim();const L=EXPLORE.filter(d=>(f==='all'||d.t.includes(f))&&(!q||(d.c+' '+d.k+' '+d.t.join(' ')).toLowerCase().includes(q)));if(!L.length)return'<div class="ex-none">No matches yet. Try another search.</div>';return L.map(d=>`<div class="win ex-card" onclick="ccStart('${d.c}')"><div class="wtitle sm"></div><div class="ex-ph"><img data-pc="${d.c}|${d.k}" src="https://images.unsplash.com/photo-${d.p}?w=500&q=75" alt="" loading="lazy" onerror="phFix(this)"/></div><div class="ex-n"><b>${d.c}</b><span>${d.k}</span></div></div>`).join('');}
+const EXD={'Lisbon':['$2,000-2,800/mo','Sunny, walkable, big remote-worker scene'],'Tulum':['$1,800-3,000/mo','Beach and cenotes, wellness and nomad hub'],'Bali':['$1,500-2,500/mo','Surf, rice terraces, coworking and cafes'],'Barcelona':['$2,500-3,500/mo','Beaches plus big-city culture and food'],'Tokyo':['$2,500-3,500/mo','Safe, efficient, endless food and culture'],'Medellín':['$1,300-2,000/mo','Spring-like weather, friendly, great value'],'Athens':['$1,800-2,600/mo','Ancient sites, islands nearby, low rents'],'Chiang Mai':['$1,000-1,800/mo','Cheap, mountain-side, huge nomad community'],'Paris':['$3,000-4,200/mo','Art, cafes and cuisine; high rents'],'Cape Town':['$1,500-2,400/mo','Mountains, beaches, wine; plan for safety'],'Mexico City':['$1,800-2,800/mo','Huge food and arts scene, great value'],'Phuket':['$1,500-2,500/mo','Island beaches, warm all year, easy flights']};
+function exCards(){const f=window._exF,q=(window._exQ||'').toLowerCase().trim();const L=EXPLORE.filter(d=>(f==='all'||d.t.includes(f))&&(!q||(d.c+' '+d.k+' '+d.t.join(' ')).toLowerCase().includes(q)));if(!L.length)return'<div class="ex-none">No matches yet. Try another search.</div>';return L.map(d=>`<div class="win ex-card" onclick="ccStart('${d.c}')"><div class="wtitle sm"></div><div class="ex-ph"><img data-pc="${d.c}|${d.k}" src="https://images.unsplash.com/photo-${d.p}?w=500&q=75" alt="" loading="lazy" onerror="phFix(this)"/></div><div class="ex-n"><b>${d.c}</b><span>${d.k}</span>${EXD[d.c]?`<em class="ex-d">${EXD[d.c][1]}</em><em class="ex-c">${EXD[d.c][0]}</em>`:''}</div></div>`).join('');}
 function rExplore(){const chips=[['all','All'],['beaches','Beaches'],['cities','Cities'],['abroad','Move Abroad']];const sel=S.exSel;return`<div>${rNav()}<div class="ex-pg" style="padding-top:${pp()}px"><div class="ex-hd"><div class="ex-ti"><i>Explore</i><b>Destinations</b></div><div class="ex-globe">🌍</div></div><div class="ex-search"><span>🔍</span><input type="text" placeholder="Search a location, country, or lifestyle..." value="${escH(window._exQ||'')}" oninput="exSearch(this.value)"/></div><div class="ex-chips">${chips.map(c=>`<button class="ex-chip ${window._exF===c[0]?'on':''}" onclick="exSet('${c[0]}')">${c[1]}</button>`).join('')}</div><div class="ex-grid" id="ex-grid">${exCards()}</div></div>${sel?`<div class="ov" onclick="S.exSel=null;render()"><div class="win ex-pop" onclick="event.stopPropagation()"><div class="wtitle"></div><div class="ex-pop-b"><div class="ex-pop-t">${escH(sel.c)}, ${escH(sel.k)}</div><p>Want to see how well ${escH(sel.c)} fits you? Take a quick quiz and we will match it against your answers.</p><button class="pbtn" onclick="exStart('lt')">Match me to move abroad</button><button class="cbtn2" onclick="exStart('st')">Match me for a trip</button></div></div></div>`:''}</div>`}
 function tabBar(){
   if(!S.user||!['dash','results','explore'].includes(S.scr))return'';
@@ -2094,7 +2106,7 @@ function doSendOTPFinish(){
 }
 function rLogin(){
   const b=bdOff()?0:BH;
-  const tc=[...TDATA,...TDATA].map(T=>`<div class="t-card"><div class="t-bar"><i>\u2605\u2605\u2605\u2605\u2605</i><u></u></div><div class="t-q">"${T.quote}"</div><div class="t-n">${T.name} \u00b7 ${T.role}</div><div class="t-l">${T.loc}</div></div>`).join('');
+  const tc=[...TDATA,...TDATA].map(T=>`<div class="t-card"><div class="t-bar"><i>${T.tag||''}</i><u></u></div><div class="t-q">"${T.quote}"</div><div class="t-n">${T.name} \u00b7 ${T.role}</div><div class="t-l">${T.loc}</div></div>`).join('');
   return`<div class="pg" style="background:linear-gradient(160deg,#07000f 0%,#120520 45%,#050818 100%);min-height:100vh;padding-top:${b}px;position:relative;overflow-x:hidden;align-items:center">
   <div style="position:absolute;width:340px;height:340px;background:radial-gradient(circle,rgba(229,53,160,.28),transparent 70%);top:-120px;right:-100px;border-radius:50%;filter:blur(60px);pointer-events:none;z-index:0"></div>
   <div style="position:absolute;width:280px;height:280px;background:radial-gradient(circle,rgba(245,228,32,.14),transparent 70%);top:280px;left:-120px;border-radius:50%;filter:blur(60px);pointer-events:none;z-index:0"></div>
@@ -2958,7 +2970,7 @@ function rLoad(){
     <div class="ld-fact"><b>Did you know?</b> <span id="ld-fact">${facts[Math.floor(Math.random()*facts.length)]}</span></div>
   </div>`;
 }
-function rRes(){const res=S.res||[],tl=S.tt==='lt'?'Long-Term Relocation':'Short-Term Travel',isST=S.tt==='st';const topCity=res[0]?.city||'your top match';return`<div>${rNav()}<div class="pg pg-w" style="padding-top:${pp()}px;padding-bottom:36px;justify-content:flex-start"><div style="text-align:center;margin-bottom:14px;max-width:580px;padding-top:16px"><span class="bdg bp">${tl}</span><div style="font-family:'Syne',sans-serif;font-size:24px;font-weight:800;line-height:1.2;margin-bottom:4px;color:#111;margin-top:8px">${S.ccCity&&res.length===1?'Your match for <span style="color:'+P+'">'+res[0].city+'</span>':'Your Top Matched <span style="color:'+P+'">Destinations</span>'}</div><p style="color:#999;font-size:13px">${isST?'Tap any card for your itinerary':'Tap any card for visa info, costs & pros/cons'}</p>
+function rRes(){const res=S.res||[],tl=S.tt==='lt'?'Long-Term Relocation':'Short-Term Travel',isST=S.tt==='st';const topCity=res[0]?.city||'your top match';return`<div>${rNav()}<div class="pg pg-w" style="padding-top:${pp()}px;padding-bottom:36px;justify-content:flex-start"><div style="text-align:center;margin-bottom:14px;max-width:580px;padding-top:16px"><span class="bdg bp">${tl}</span><div style="font-family:'Syne',sans-serif;font-size:24px;font-weight:800;line-height:1.2;margin-bottom:4px;color:#111;margin-top:8px">${S.ccCity&&res.length===1?'Your match for <span style="color:'+P+'">'+res[0].city+'</span>':'Your Top Matched <span style="color:'+P+'">Destinations</span>'}</div><p style="color:#999;font-size:13px">${isST?'Tap any card for your itinerary':'Tap any card for visa info, costs & pros/cons'}</p><p class="acc-note">Costs, visa rules and timing are AI estimates and change often. Confirm on official government sites before you book or move.</p>
 <button onclick="bookCall()" style="margin-top:10px;display:inline-flex;align-items:center;gap:8px;padding:10px 20px;background:linear-gradient(135deg,#E535A0,#c0208a);color:#fff;border:none;border-radius:10px;font-family:'Syne',sans-serif;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 2px 12px rgba(229,53,160,.3)">📞 Book a call with a travel expert</button>
 </div>
 ${res[0]?(()=>{const r0=res[0];const cl=(r0.costOfLiving&&r0.costOfLiving.monthly)||'';const bt=r0.bestTimeToVisit||r0.timingNote||'';const gt=r0.gettingThere||'';const sf=r0.safety&&r0.safety.score;const short=t=>String(t).split(/[.;]/)[0].slice(0,44);return`<div class="win res-hero" onclick="oD(0)"><div class="wtitle"></div><div class="res-hero-img">${destImg(r0.city,r0.flag,false,r0.country,true)}<div class="burst"><b>${r0.score}%</b><span>Match</span></div></div><div class="res-card"><div class="res-lab">Your Travel Match</div><div class="res-ttl">${(()=>{let c=String(r0.city||'').replace(/\\s*\\([^)]*\\)/g,'').trim();const k=String(r0.country||'').trim();return (!k||c.toLowerCase()===k.toLowerCase()||c.toLowerCase().includes(k.toLowerCase()))?c:c+', '+k;})()}</div></div><div class="res-hero-body"><div class="res-why">Why It's a Match</div><p class="res-p">${(r0.highlights||[]).slice(0,2).join('. ').replace(/\.\./g,'.')}.</p><div class="res-facts">${cl?`<div><i>$$</i><span>${escH(short(cl))}</span></div>`:''}${bt?`<div><i>📅</i><span>${escH(short(bt))}</span></div>`:''}${gt?`<div><i>✈</i><span>${escH(short(gt))}</span></div>`:''}${sf?`<div><i>🛡</i><span>Safety ${sf}/10</span></div>`:''}</div><button class="pbtn wide">Explore ${r0.city} <span>→</span></button><div class="res-act" onclick="event.stopPropagation()"><button onclick="event.stopPropagation();window.shareFromResult('${r0.city}','${r0.country}','${r0.flag}',${r0.score},'${r0.scoreLabel}',0)">Share</button><button onclick="sC(event,'${r0.city}','${r0.country}',0)">${isSvNow(r0.city,r0.country)?'✔ Saved':'Save'}</button></div></div></div>`})():''}
@@ -3331,7 +3343,7 @@ if(sS.length>0){
     stHtml+='<button onclick="st({showSv:false,showCmp:true,cmpType:\'st\'})" style="display:block;width:100%;padding:11px;background:linear-gradient(135deg,#D4C000,'+Y+');color:#111;border:none;border-radius:10px;font-family:\'Syne\',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:8px">Compare '+cities+' \u2192</button>';
   }
 }
-const emptyHtml=tot===0?'<div style="text-align:center;padding:40px 16px"><div style="font-size:40px;margin-bottom:10px">🔖</div><div style="font-size:14px;color:rgba(255,255,255,.4);line-height:1.7">No saved destinations yet.<br>Search and save results to start planning.</div></div>':'';
+const emptyHtml=tot===0?'<div style="text-align:center;padding:40px 16px"><div style="font-size:40px;margin-bottom:10px">🔖</div><div style="font-size:14px;color:rgba(255,255,255,.4);line-height:1.7">No saved trips yet.<br>Run a search, then tap Save on a result.</div></div>':'';
 let h='<div class="ov" onclick="if(event.target.classList.contains(\'ov\'))st({showSv:false,cmpSel:[]})" style="z-index:200">';
 h+='<div class="md" style="max-width:540px;background:var(--D2)">';
 h+='<div style="padding:20px 22px 0">';
@@ -3339,10 +3351,10 @@ h+='<div style="display:flex;align-items:flex-start;justify-content:space-betwee
 h+='<div><h2 style="font-family:\'Syne\',sans-serif;font-size:18px;color:#fff">🔖 Planning Your Next Reality</h2>';
 h+='<p style="font-size:12px;color:rgba(255,255,255,.4);margin-top:3px">Compare locations \u00b7 Take notes \u00b7 Plan and share trips with friends</p></div>';
 h+='<button onclick="st({showSv:false,cmpSel:[]})" style="background:var(--D3);border:1.5px solid rgba(255,255,255,.1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:15px;color:rgba(255,255,255,.5)">\u2715</button></div>';
-h+='<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">';
+h+='<div class="sv-pills" style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:nowrap">';
 h+='<div style="background:rgba(245,228,32,.1);border:1px solid rgba(245,228,32,.25);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:700;color:'+Y+'">\u2696 Compare</div>';
 h+='<div style="background:rgba(229,53,160,.1);border:1px solid rgba(229,53,160,.25);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:700;color:'+P+'">📋 Plan</div>';
-h+='<div style="background:rgba(99,102,241,.12);border:1px solid rgba(99,102,241,.3);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:700;color:#818CF8">\ud83d\udd17 Share with Friends</div>';
+h+='<div style="background:rgba(99,102,241,.12);border:1px solid rgba(99,102,241,.3);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:700;color:#818CF8">\ud83d\udd17 Share</div>';
 h+='</div></div>';
 
 // Build archived cards
@@ -3359,7 +3371,7 @@ if(archivedItems.length>0){
   });
 }
 // Tab switcher
-const tabBar='<div style="display:flex;gap:4px;padding:0 22px 16px"><button onclick="st({svTab:\'active\'})" style="padding:7px 16px;border-radius:20px;border:none;font-size:13px;font-weight:700;cursor:pointer;background:'+(svTabMode==='active'?'#E535A0':'rgba(255,255,255,.08)')+';color:'+(svTabMode==='active'?'#fff':'rgba(255,255,255,.5)')+';">Active '+(tot>0?'('+tot+')':'')+'</button><button onclick="st({svTab:\'archived\'})" style="padding:7px 16px;border-radius:20px;border:none;font-size:13px;font-weight:700;cursor:pointer;background:'+(svTabMode==='archived'?'#E535A0':'rgba(255,255,255,.08)')+';color:'+(svTabMode==='archived'?'#fff':'rgba(255,255,255,.5)')+';">Archived '+(archivedItems.length>0?'('+archivedItems.length+')':'')+'</button></div>';
+const tabBar='<div class="sv-tabs" style="display:flex;gap:6px;padding:0 22px 16px"><button onclick="st({svTab:\'active\'})" style="padding:7px 16px;border-radius:20px;border:none;font-size:13px;font-weight:700;cursor:pointer;background:'+(svTabMode==='active'?'#E535A0':'rgba(255,255,255,.08)')+';color:'+(svTabMode==='active'?'#fff':'rgba(255,255,255,.5)')+';">Active '+(tot>0?'('+tot+')':'')+'</button><button onclick="st({svTab:\'archived\'})" style="padding:7px 16px;border-radius:20px;border:none;font-size:13px;font-weight:700;cursor:pointer;background:'+(svTabMode==='archived'?'#E535A0':'rgba(255,255,255,.08)')+';color:'+(svTabMode==='archived'?'#fff':'rgba(255,255,255,.5)')+';">Archived '+(archivedItems.length>0?'('+archivedItems.length+')':'')+'</button></div>';
 
 h+='<div style="padding:0 22px 4px">'+tabBar+'</div>';
 if(svTabMode==='active'){h+='<div style="padding:0 22px 24px">'+emptyHtml+ltHtml+stHtml+'</div>';}
