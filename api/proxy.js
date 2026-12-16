@@ -7,7 +7,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 const ORIGIN = 'https://letsexperiencetravel.com';
 const KINDS = {
-  search:    { model: 'claude-sonnet-5-5',  max_tokens: 8000, maxChars: 30000, perHour: 6,  web: true },
+  search:    { model: 'claude-haiku-5-5',  max_tokens: 8000, maxChars: 30000, perHour: 6,  web: false },
   itinerary: { model: 'claude-haiku-5-5', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
 };
 
@@ -144,3 +144,4 @@ module.exports = async (req, res) => {
     return res.status(500).json({ error: 'server' });
   }
 };
+module.exports.config = { maxDuration: 60 };
