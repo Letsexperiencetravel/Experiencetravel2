@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "api/proxy.js": { "maxDuration": 60 }
+  },
   "rewrites": [
     {"source": "/api/proxy", "destination": "/api/proxy.js"},
     {"source": "/api/stripe-checkout", "destination": "/api/stripe-checkout.js"},
