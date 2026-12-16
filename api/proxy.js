@@ -105,7 +105,7 @@ module.exports = async (req, res) => {
     try {
       const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
       const params = { model: cfg.model, max_tokens: cfg.max_tokens, messages: [{ role: 'user', content: prompt }] };
-      if (cfg.web) params.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 8 }];
+      if (cfg.web) params.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }];
       // if a model name is not available (404), try other current models in turn
       const FALLBACKS = { 'claude-sonnet-5-5': ['claude-sonnet-4-5', 'claude-opus-5-5'], 'claude-haiku-5-5': ['claude-haiku-4-5', 'claude-sonnet-5-5'] };
       const create = async (p) => {
