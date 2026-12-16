@@ -7,9 +7,29 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 const ORIGIN = 'https://letsexperiencetravel.com';
 const KINDS = {
-  search:    { model: 'claude-sonnet-4-20250514',  max_tokens: 6500, maxChars: 30000, perHour: 6,  web: true },
-  itinerary: { model: 'claude-haiku-4-5-20251001', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
+  search:    { model: 'claude-sonnet-5-5',  max_tokens: 6500, maxChars: 30000, perHour: 6,  web: true },
+  itinerary: { model: 'claude-haiku-5-5', max_tokens: 800,  maxChars: 3000,  perHour: 40, web: false },
 };
+
+// Picks a model that actually exists on your Anthropic account (newest first), so a retired model name can never break the app again.
+let _models = null, _modelsAt = 0;
+async function liveModels(apiKey) {
+  if (_models && Date.now() - _modelsAt < 6 * 3600 * 1000) return _models;
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } });
+    if (!r.ok) return _models || [];
+    const j = await r.json();
+    _models = (j.data || []).map((m) => m.id);
+    _modelsAt = Date.now();
+    return _models;
+  } catch (e) { return _models || []; }
+}
+async function pickModel(apiKey, wanted) {
+  const ids = await liveModels(apiKey);
+  if (!ids.length || ids.includes(wanted)) return wanted;
+  const fam = /haiku/.test(wanted) ? 'haiku' : 'sonnet';
+  return ids.find((id) => id.includes(fam)) || wanted;
+}
 const hits = new Map(); // userId|kind -> [timestamps] (best effort per server instance)
 function tooMany(key, max) {
   const now = Date.now();
@@ -86,15 +106,38 @@ module.exports = async (req, res) => {
       const client = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
       const params = { model: cfg.model, max_tokens: cfg.max_tokens, messages: [{ role: 'user', content: prompt }] };
       if (cfg.web) params.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 8 }];
-      const response = await client.messages.create(params);
+      // if a model name is not available (404), try other current models in turn
+      const FALLBACKS = { 'claude-sonnet-5-5': ['claude-sonnet-4-5', 'claude-opus-5-5'], 'claude-haiku-5-5': ['claude-haiku-4-5', 'claude-sonnet-5-5'] };
+      const create = async (p) => {
+        try { return await client.messages.create(p); }
+        catch (e) {
+          if (e && e.status === 404) {
+            for (const m of (FALLBACKS[p.model] || [])) {
+              try { return await client.messages.create(Object.assign({}, p, { model: m })); } catch (e2) { if (!(e2 && e2.status === 404)) throw e2; }
+            }
+            if (p.tools) { const q = Object.assign({}, p); delete q.tools; return await client.messages.create(q); }
+          }
+          throw e;
+        }
+      };
+      params.model = await pickModel(ANTHROPIC_API_KEY, params.model);
+      let response;
+      try { response = await create(params); }
+      catch (e1) {
+        // one automatic retry for busy / rate-limited / temporary errors
+        const stx = e1 && e1.status;
+        if (stx === 429 || stx === 529 || (stx >= 500 && stx < 600)) { await new Promise(r => setTimeout(r, 2500)); response = await create(params); }
+        else throw e1;
+      }
       return res.status(200).json(response);
     } catch (err) {
       console.error('proxy: Anthropic error', err && (err.status || err.message));
+      globalThis.__lastErr = { status: err && err.status, message: String((err && err.message) || err).slice(0, 300) };
       if (refund) { // the search failed, so give the free search back
         await fetch(SUPABASE_URL + '/rest/v1/profiles?id=eq.' + encodeURIComponent(user.id), {
           method: 'PATCH', headers: sb, body: JSON.stringify({ free_cnt: refund.prevCnt, last_free_search: refund.prevLast }) }).catch(() => {});
       }
-      return res.status(502).json({ error: 'ai_failed' });
+      return res.status(502).json({ error: 'ai_failed', upstream_status: err && err.status || null, detail: String((err && err.message) || err).replace(/sk-[A-Za-z0-9_-]+/g,'').slice(0, 240) });
     }
   } catch (err) {
     console.error('proxy error:', err);
